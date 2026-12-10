@@ -198,6 +198,66 @@ export interface TrainStatusSnapshot {
   notice?: string;
 }
 
+export interface PlatformAssignment {
+  platform: string;
+  confidence: string | null;
+  feedbackCount: number | null;
+}
+
+export interface StationPlatformEntry {
+  station: StationRef;
+  assignments: PlatformAssignment[];
+}
+
+export interface TrainPlatformsSnapshot {
+  trainNumber: string;
+  trainName: string | null;
+  journeyDate: string | null;
+  envelopeStatus: 'SUCCESS' | 'STALE_DATA' | 'ERROR';
+  source: 'live' | 'cached' | 'unavailable';
+  fetchedAt: number;
+  cacheAgeSeconds: number;
+  observedAt: string | null;
+  stations: StationPlatformEntry[];
+  upstreamConfigured: boolean;
+  errorCode?: string | null;
+  notice?: string;
+}
+
+export interface StationBoardTrain {
+  trainNumber: string;
+  trainName: string;
+  trainType: string | null;
+  origin: StationRef | null;
+  destination: StationRef | null;
+  arrival: string | null;
+  departure: string | null;
+  expectedArrivalIst: string | null;
+  expectedDepartureIst: string | null;
+  platform: string | null;
+  liveStatus: 'at-station' | 'upcoming' | 'departed' | 'scheduled' | 'unknown';
+  delayMinutes: number | null;
+}
+
+export interface StationLiveBoardSnapshot {
+  stationCode: string;
+  stationName: string;
+  hours: 2 | 4 | 6 | 8;
+  windowFrom: string | null;
+  windowTo: string | null;
+  count: number;
+  trains: StationBoardTrain[];
+  envelopeStatus: 'SUCCESS' | 'STALE_DATA' | 'ERROR';
+  source: 'live' | 'cached' | 'unavailable';
+  fetchedAt: number;
+  cacheAgeSeconds: number;
+  observedAt: string | null;
+  freshness: TrainFreshness | null;
+  upstreamConfigured: boolean;
+  errorCode?: string | null;
+  notice?: string;
+}
+
 export interface PackingItem {
   id: string;
   label: string;

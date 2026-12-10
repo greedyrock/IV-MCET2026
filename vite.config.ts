@@ -99,12 +99,12 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /\/api\/(weather|train)\/.*/i,
+              urlPattern: /\/api\/(weather|train|station)\/.*/i,
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'trip-live-api-cache',
                 expiration: {
-                  maxEntries: 30,
+                  maxEntries: 40,
                   maxAgeSeconds: 60 * 60 * 24,
                 },
                 cacheableResponse: {

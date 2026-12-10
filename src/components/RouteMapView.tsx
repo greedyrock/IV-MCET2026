@@ -139,7 +139,7 @@ export function RouteMapView({
   const trackedLoading = Boolean(loadingTrainMap[trackedTrainNumber]);
   const liveLocation = liveTrackingActive ? trackedStatus?.liveLocation ?? null : null;
 
-  // Auto-fetch & poll live train location every 60s when live tracking is active
+  // Auto-fetch & poll live train location every 3 minutes (matching server cache TTL) when active
   useEffect(() => {
     if (!liveTrackingActive) {
       lastAutoFetchedTrainRef.current = null;
@@ -155,7 +155,7 @@ export function RouteMapView({
       if (document.visibilityState === 'visible') {
         void onFetchTrainStatus(trackedTrainNumber, false);
       }
-    }, 60_000);
+    }, 180_000);
 
     return () => window.clearInterval(timer);
   }, [liveTrackingActive, trackedTrainNumber, onFetchTrainStatus]);

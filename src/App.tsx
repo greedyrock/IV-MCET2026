@@ -55,6 +55,12 @@ export default function App() {
     trainStatusMap,
     loadingTrainMap,
     fetchTrainStatus,
+    platformsMap,
+    loadingPlatformsMap,
+    fetchTrainPlatforms,
+    stationBoardMap,
+    loadingStationBoardMap,
+    fetchStationBoard,
   } = useTripLiveData();
 
   useEffect(() => {
@@ -344,6 +350,12 @@ export default function App() {
                   trainStatusMap={trainStatusMap}
                   loadingTrainMap={loadingTrainMap}
                   onFetchTrainStatus={fetchTrainStatus}
+                  platformsMap={platformsMap}
+                  loadingPlatformsMap={loadingPlatformsMap}
+                  onFetchPlatforms={fetchTrainPlatforms}
+                  stationBoardMap={stationBoardMap}
+                  loadingStationBoardMap={loadingStationBoardMap}
+                  onFetchStationBoard={fetchStationBoard}
                   onOpenMapForTrain={handleOpenMapForTrain}
                 />
               )}
