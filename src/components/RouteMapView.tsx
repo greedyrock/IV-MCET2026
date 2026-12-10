@@ -1,13 +1,37 @@
-import {ExternalLink, Hotel, Layers, MapPin, Navigation, TrainFront} from 'lucide-react';
+import {
+  Compass,
+  ExternalLink,
+  EyeOff,
+  Hotel,
+  Layers,
+  MapPin,
+  Navigation,
+  Route,
+  TrainFront,
+  X,
+} from 'lucide-react';
 import * as maplibregl from 'maplibre-gl';
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {HOTELS, ROAD_SEGMENTS, TRAIN_LEGS} from '../data/tripData';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {HOTELS, ROAD_SEGMENTS, TRAIN_LEGS, TRIP_DAYS} from '../data/tripData';
 import type {WeatherLocationId, WeatherSnapshot} from '../types/trip';
 import {describeWeatherCode} from '../utils/tripUtils';
+import {M3Button} from './M3Button';
 
 maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs');
 
+export type RouteDisplayMode = 'current-train' | 'selected-trip' | 'none' | 'all';
+
+export type SelectedTripTarget =
+  | {kind: 'train'; trainNumber: string}
+  | {kind: 'day'; dayNumber: number};
+
 interface RouteMapViewProps {
+  isDark: boolean;
+  currentTrainNumber: string;
+  routeMode: RouteDisplayMode;
+  onRouteModeChange: (mode: RouteDisplayMode) => void;
+  selectedTarget: SelectedTripTarget;
+  onSelectTarget: (target: SelectedTripTarget) => void;
   focusCoords: [number, number] | null;
   focusLabel: string | null;
   weatherByLocation: Record<WeatherLocationId, WeatherSnapshot>;
@@ -15,8 +39,7 @@ interface RouteMapViewProps {
   onOpenHotel: (hotelId: string) => void;
 }
 
-type MapFilter = 'all' | 'trains' | 'hotels' | 'roads';
-type BasemapTheme = 'dark' | 'fiord';
+type BasemapVariant = 'default' | 'alt';
 
 interface SelectedPin {
   kind: 'station' | 'hotel';
@@ -51,7 +74,20 @@ const STATION_WEATHER_MAP: Record<string, WeatherLocationId> = {
   MAO: 'goa',
 };
 
+const ROUTE_MODES: {id: RouteDisplayMode; label: string}[] = [
+  {id: 'current-train', label: 'Current Train'},
+  {id: 'selected-trip', label: 'Selected Trip'},
+  {id: 'none', label: 'Hide Routes'},
+  {id: 'all', label: 'All Routes'},
+];
+
 export function RouteMapView({
+  isDark,
+  currentTrainNumber,
+  routeMode,
+  onRouteModeChange,
+  selectedTarget,
+  onSelectTarget,
   focusCoords,
   focusLabel,
   weatherByLocation,
@@ -62,11 +98,20 @@ export function RouteMapView({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
 
-  const [filter, setFilter] = useState<MapFilter>('all');
-  const [basemap, setBasemap] = useState<BasemapTheme>('dark');
-  const [selectedTrainNumber, setSelectedTrainNumber] = useState<string | null>(null);
+  const [basemapVariant, setBasemapVariant] = useState<BasemapVariant>('default');
+  const [showStations, setShowStations] = useState(true);
+  const [showHotels, setShowHotels] = useState(true);
   const [selectedPin, setSelectedPin] = useState<SelectedPin | null>(null);
   const [mapReady, setMapReady] = useState(false);
+
+  // Sync OpenFreeMap vector basemap style cleanly with Light/Dark M3 theme
+  const basemapStyleName = isDark
+    ? basemapVariant === 'default'
+      ? 'dark'
+      : 'fiord'
+    : basemapVariant === 'default'
+      ? 'positron'
+      : 'liberty';
 
   const uniqueStations = useMemo<StationPoint[]>(() => {
     const map = new Map<string, StationPoint>();
@@ -103,109 +148,173 @@ export function RouteMapView({
     return Array.from(map.values());
   }, []);
 
-  const addGeoJsonLayers = (map: maplibregl.Map) => {
-    const railFeatures = TRAIN_LEGS.map((leg) => ({
-      type: 'Feature' as const,
-      properties: {
-        trainNumber: leg.trainNumber,
-        name: leg.name,
-      },
-      geometry: {
-        type: 'LineString' as const,
-        coordinates: leg.routeCoords,
-      },
-    }));
-
-    const roadFeatures = ROAD_SEGMENTS.map((seg) => ({
-      type: 'Feature' as const,
-      properties: {
-        id: seg.id,
-        label: seg.label,
-      },
-      geometry: {
-        type: 'LineString' as const,
-        coordinates: seg.coords,
-      },
-    }));
-
-    if (!map.getSource('rail-routes')) {
-      map.addSource('rail-routes', {
-        type: 'geojson',
-        data: {type: 'FeatureCollection', features: railFeatures},
-      });
+  // Compute exactly which rail legs and road segments should be visible for the chosen routeMode
+  const activeRouteSpec = useMemo(() => {
+    if (routeMode === 'none') {
+      return {
+        railNumbers: [] as string[],
+        roadIds: [] as string[],
+        highlightTrain: null as string | null,
+        summary: 'All route lines hidden — showing station and stay markers only.',
+      };
     }
 
-    if (!map.getSource('road-routes')) {
-      map.addSource('road-routes', {
-        type: 'geojson',
-        data: {type: 'FeatureCollection', features: roadFeatures},
-      });
+    if (routeMode === 'current-train') {
+      const leg = TRAIN_LEGS.find((t) => t.trainNumber === currentTrainNumber) || TRAIN_LEGS[0];
+      return {
+        railNumbers: [leg.trainNumber],
+        roadIds: [] as string[],
+        highlightTrain: leg.trainNumber,
+        summary: `Showing only current train ${leg.trainNumber} (${leg.originCode} -> ${leg.destinationCode}).`,
+      };
     }
 
-    if (!map.getLayer('road-lines')) {
-      map.addLayer({
-        id: 'road-lines',
-        type: 'line',
-        source: 'road-routes',
-        layout: {'line-join': 'round', 'line-cap': 'round'},
-        paint: {
-          'line-color': '#60A5FA',
-          'line-width': 2.8,
-          'line-dasharray': [2.2, 2],
-          'line-opacity': 0.85,
+    if (routeMode === 'selected-trip') {
+      if (selectedTarget.kind === 'train') {
+        const leg =
+          TRAIN_LEGS.find((t) => t.trainNumber === selectedTarget.trainNumber) || TRAIN_LEGS[0];
+        return {
+          railNumbers: [leg.trainNumber],
+          roadIds: [] as string[],
+          highlightTrain: leg.trainNumber,
+          summary: `Showing selected train ${leg.trainNumber} · ${leg.name} (${leg.originCode} -> ${leg.destinationCode}).`,
+        };
+      }
+      const day = TRIP_DAYS.find((d) => d.dayNumber === selectedTarget.dayNumber) || TRIP_DAYS[0];
+      const dayRoadIds = ROAD_SEGMENTS.filter((seg) =>
+        seg.dayNumbers.includes(day.dayNumber),
+      ).map((seg) => seg.id);
+      const countText =
+        day.trainNumbers.length > 0 || dayRoadIds.length > 0
+          ? `${day.trainNumbers.length} rail leg${day.trainNumbers.length === 1 ? '' : 's'} and ${dayRoadIds.length} road transfer${dayRoadIds.length === 1 ? '' : 's'}`
+          : 'local sightseeing stay (no intercity route line)';
+      return {
+        railNumbers: day.trainNumbers,
+        roadIds: dayRoadIds,
+        highlightTrain: day.trainNumbers[0] ?? null,
+        summary: `Day ${day.dayNumber} (${day.chapter}): ${countText}.`,
+      };
+    }
+
+    return {
+      railNumbers: TRAIN_LEGS.map((t) => t.trainNumber),
+      roadIds: ROAD_SEGMENTS.map((s) => s.id),
+      highlightTrain:
+        selectedTarget.kind === 'train' ? selectedTarget.trainNumber : null,
+      summary: 'Showing the complete 16-day closed loop across all 6 trains and 5 highway drives.',
+    };
+  }, [routeMode, currentTrainNumber, selectedTarget]);
+
+  const addGeoJsonLayers = useCallback(
+    (map: maplibregl.Map) => {
+      const railFeatures = TRAIN_LEGS.map((leg) => ({
+        type: 'Feature' as const,
+        properties: {
+          trainNumber: leg.trainNumber,
+          name: leg.name,
         },
-      });
-    }
-
-    if (!map.getLayer('rail-lines-glow')) {
-      map.addLayer({
-        id: 'rail-lines-glow',
-        type: 'line',
-        source: 'rail-routes',
-        layout: {'line-join': 'round', 'line-cap': 'round'},
-        paint: {
-          'line-color': '#E5A93C',
-          'line-width': 7,
-          'line-opacity': 0.18,
+        geometry: {
+          type: 'LineString' as const,
+          coordinates: leg.routeCoords,
         },
-      });
-    }
+      }));
 
-    if (!map.getLayer('rail-lines')) {
-      map.addLayer({
-        id: 'rail-lines',
-        type: 'line',
-        source: 'rail-routes',
-        layout: {'line-join': 'round', 'line-cap': 'round'},
-        paint: {
-          'line-color': '#E5A93C',
-          'line-width': 3,
-          'line-opacity': 0.92,
+      const roadFeatures = ROAD_SEGMENTS.map((seg) => ({
+        type: 'Feature' as const,
+        properties: {
+          id: seg.id,
+          label: seg.label,
         },
-      });
-    }
+        geometry: {
+          type: 'LineString' as const,
+          coordinates: seg.coords,
+        },
+      }));
 
-    if (!map.getLayer('rail-lines-active')) {
-      map.addLayer({
-        id: 'rail-lines-active',
-        type: 'line',
-        source: 'rail-routes',
-        layout: {'line-join': 'round', 'line-cap': 'round'},
-        filter: ['==', ['get', 'trainNumber'], ''],
-        paint: {
-          'line-color': '#FDE68A',
-          'line-width': 4.8,
-          'line-opacity': 1,
-        },
-      });
-    }
-  };
+      const railColor = isDark ? '#F7B854' : '#B45309';
+      const railActiveColor = isDark ? '#FFE0A3' : '#8A4F00';
+      const roadColor = isDark ? '#5FD6CA' : '#006A63';
+
+      if (!map.getSource('rail-routes')) {
+        map.addSource('rail-routes', {
+          type: 'geojson',
+          data: {type: 'FeatureCollection', features: railFeatures},
+        });
+      }
+
+      if (!map.getSource('road-routes')) {
+        map.addSource('road-routes', {
+          type: 'geojson',
+          data: {type: 'FeatureCollection', features: roadFeatures},
+        });
+      }
+
+      if (!map.getLayer('road-lines')) {
+        map.addLayer({
+          id: 'road-lines',
+          type: 'line',
+          source: 'road-routes',
+          layout: {'line-join': 'round', 'line-cap': 'round'},
+          paint: {
+            'line-color': roadColor,
+            'line-width': 3.2,
+            'line-dasharray': [2.2, 1.8],
+            'line-opacity': 0.92,
+          },
+        });
+      }
+
+      if (!map.getLayer('rail-lines-glow')) {
+        map.addLayer({
+          id: 'rail-lines-glow',
+          type: 'line',
+          source: 'rail-routes',
+          layout: {'line-join': 'round', 'line-cap': 'round'},
+          paint: {
+            'line-color': railColor,
+            'line-width': 8,
+            'line-opacity': isDark ? 0.2 : 0.16,
+          },
+        });
+      }
+
+      if (!map.getLayer('rail-lines')) {
+        map.addLayer({
+          id: 'rail-lines',
+          type: 'line',
+          source: 'rail-routes',
+          layout: {'line-join': 'round', 'line-cap': 'round'},
+          paint: {
+            'line-color': railColor,
+            'line-width': 3.4,
+            'line-opacity': 0.94,
+          },
+        });
+      }
+
+      if (!map.getLayer('rail-lines-active')) {
+        map.addLayer({
+          id: 'rail-lines-active',
+          type: 'line',
+          source: 'rail-routes',
+          layout: {'line-join': 'round', 'line-cap': 'round'},
+          filter: ['==', ['get', 'trainNumber'], ''],
+          paint: {
+            'line-color': railActiveColor,
+            'line-width': 4.8,
+            'line-opacity': 1,
+          },
+        });
+      }
+    },
+    [isDark],
+  );
 
   // Initialize MapLibre GL map
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
-    const styleUrl = `https://tiles.openfreemap.org/styles/${basemap}`;
+    const styleUrl = `https://tiles.openfreemap.org/styles/${basemapStyleName}`;
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
       style: styleUrl,
@@ -237,32 +346,50 @@ export function RouteMapView({
       mapRef.current = null;
       setMapReady(false);
     };
-  }, [basemap]);
+  }, [basemapStyleName, addGeoJsonLayers]);
 
-  // Synchronize layer visibility & active train filter
+  // Synchronize route line filters & visibility cleanly
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    const showRail = filter === 'all' || filter === 'trains';
-    const showRoad = filter === 'all' || filter === 'roads';
+    const showRail = activeRouteSpec.railNumbers.length > 0;
+    const showRoad = activeRouteSpec.roadIds.length > 0;
 
     if (map.getLayer('rail-lines')) {
       map.setLayoutProperty('rail-lines', 'visibility', showRail ? 'visible' : 'none');
       map.setLayoutProperty('rail-lines-glow', 'visibility', showRail ? 'visible' : 'none');
       map.setLayoutProperty('rail-lines-active', 'visibility', showRail ? 'visible' : 'none');
-      map.setFilter('rail-lines-active', [
-        '==',
-        ['get', 'trainNumber'],
-        selectedTrainNumber || '',
-      ]);
+
+      if (showRail) {
+        const railFilter: maplibregl.FilterSpecification = [
+          'in',
+          ['get', 'trainNumber'],
+          ['literal', activeRouteSpec.railNumbers],
+        ];
+        map.setFilter('rail-lines', railFilter);
+        map.setFilter('rail-lines-glow', railFilter);
+        map.setFilter('rail-lines-active', [
+          '==',
+          ['get', 'trainNumber'],
+          activeRouteSpec.highlightTrain || '',
+        ]);
+      }
     }
+
     if (map.getLayer('road-lines')) {
       map.setLayoutProperty('road-lines', 'visibility', showRoad ? 'visible' : 'none');
+      if (showRoad) {
+        map.setFilter('road-lines', [
+          'in',
+          ['get', 'id'],
+          ['literal', activeRouteSpec.roadIds],
+        ]);
+      }
     }
-  }, [filter, selectedTrainNumber, mapReady]);
+  }, [activeRouteSpec, mapReady]);
 
-  // Render interactive station & hotel markers
+  // Render interactive solid M3 station & hotel markers
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -270,16 +397,15 @@ export function RouteMapView({
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
-    const showStations = filter === 'all' || filter === 'trains';
-    const showHotels = filter === 'all' || filter === 'hotels';
-
     if (showStations) {
       uniqueStations.forEach((st) => {
+        const isHighlighted = st.trains.some((t) => activeRouteSpec.railNumbers.includes(t));
         const el = document.createElement('button');
         el.type = 'button';
         el.ariaLabel = `${st.name} Railway Station (${st.code})`;
-        el.className =
-          'px-2 py-1 rounded-lg bg-[#0B1019]/90 border border-[#E5A93C]/70 text-[#F4F6FA] font-mono text-[11px] font-semibold shadow-lg hover:bg-[#E5A93C] hover:text-[#080B10] transition-colors cursor-pointer';
+        el.className = isHighlighted
+          ? 'px-2.5 py-1 rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)] font-mono-tabular text-[11px] font-bold shadow-md hover:scale-105 transition-transform cursor-pointer border-2 border-[var(--md-surface)]'
+          : 'px-2 py-0.5 rounded-full bg-[var(--md-surface-container-highest)] text-[var(--md-on-surface)] font-mono-tabular text-[11px] font-semibold shadow-sm hover:bg-[var(--md-primary-container)] hover:text-[var(--md-on-primary-container)] transition-colors cursor-pointer border border-[var(--md-outline-variant)]';
         el.textContent = st.code;
 
         el.addEventListener('click', () => {
@@ -288,7 +414,7 @@ export function RouteMapView({
             id: st.code,
             title: `${st.name} (${st.code})`,
             subtitle: `Trains: ${st.trains.join(' · ')}`,
-            detail: `Scheduled boarding or deboarding junction on the 16-day closed loop.`,
+            detail: 'Scheduled boarding or deboarding junction on the 16-day IV MCET 2026 circuit.',
             coords: st.coords,
             trainNumber: st.trains[0],
             mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
@@ -296,7 +422,7 @@ export function RouteMapView({
             )}`,
             weatherLocationId: st.weatherLocationId,
           });
-          map.flyTo({center: st.coords, zoom: 7.5, duration: 900});
+          map.flyTo({center: st.coords, zoom: 7.4, duration: 850});
         });
 
         const marker = new maplibregl.Marker({element: el}).setLngLat(st.coords).addTo(map);
@@ -310,7 +436,7 @@ export function RouteMapView({
         el.type = 'button';
         el.ariaLabel = `${hotel.name}, ${hotel.city}`;
         el.className =
-          'w-3.5 h-3.5 rounded-full bg-[#60A5FA] border-2 border-[#080B10] shadow-md hover:scale-125 transition-transform cursor-pointer';
+          'w-4 h-4 rounded-full bg-[var(--md-secondary)] border-2 border-[var(--md-surface)] shadow-md hover:scale-125 transition-transform cursor-pointer';
 
         el.addEventListener('click', () => {
           setSelectedPin({
@@ -324,32 +450,58 @@ export function RouteMapView({
             mapsUrl: hotel.mapsUrl,
             weatherLocationId: hotel.weatherLocationId,
           });
-          map.flyTo({center: hotel.coords, zoom: 11, duration: 900});
+          map.flyTo({center: hotel.coords, zoom: 11, duration: 850});
         });
 
         const marker = new maplibregl.Marker({element: el}).setLngLat(hotel.coords).addTo(map);
         markersRef.current.push(marker);
       });
     }
-  }, [filter, mapReady, uniqueStations]);
+  }, [showStations, showHotels, activeRouteSpec.railNumbers, mapReady, uniqueStations]);
 
-  // Fly to external focus request (e.g., clicking "View on Map" from Itinerary)
+  // Fit bounds automatically when focusing a specific route or external coords
+  const fitCoordsList = useCallback((coordsList: [number, number][]) => {
+    const map = mapRef.current;
+    if (!map || coordsList.length === 0) return;
+    if (coordsList.length === 1) {
+      map.flyTo({center: coordsList[0], zoom: 9, duration: 850});
+      return;
+    }
+    const bounds = new maplibregl.LngLatBounds();
+    coordsList.forEach((c) => bounds.extend(c));
+    map.fitBounds(bounds, {padding: 68, duration: 850, maxZoom: 10.5});
+  }, []);
+
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !focusCoords) return;
-    map.flyTo({center: focusCoords, zoom: 8.2, duration: 900});
-  }, [focusCoords, mapReady]);
+    if (!map || !mapReady) return;
 
-  const handleSelectLeg = (trainNumber: string) => {
+    if (routeMode === 'current-train' || routeMode === 'selected-trip') {
+      const coords: [number, number][] = [];
+      for (const num of activeRouteSpec.railNumbers) {
+        const leg = TRAIN_LEGS.find((t) => t.trainNumber === num);
+        if (leg) coords.push(...leg.routeCoords);
+      }
+      for (const roadId of activeRouteSpec.roadIds) {
+        const seg = ROAD_SEGMENTS.find((s) => s.id === roadId);
+        if (seg) coords.push(...seg.coords);
+      }
+      if (coords.length > 0) {
+        fitCoordsList(coords);
+        return;
+      }
+    }
+
+    if (focusCoords) {
+      map.flyTo({center: focusCoords, zoom: 8.5, duration: 850});
+    }
+  }, [routeMode, activeRouteSpec, focusCoords, mapReady, fitCoordsList]);
+
+  const handleSelectTrainInInspector = (trainNumber: string) => {
     const leg = TRAIN_LEGS.find((t) => t.trainNumber === trainNumber);
-    if (!leg || !mapRef.current) return;
-    setSelectedTrainNumber(trainNumber);
-    setFilter('all');
-
-    const bounds = new maplibregl.LngLatBounds();
-    leg.routeCoords.forEach((c) => bounds.extend(c));
-    mapRef.current.fitBounds(bounds, {padding: 64, duration: 900});
-
+    if (!leg) return;
+    onSelectTarget({kind: 'train', trainNumber});
+    onRouteModeChange('selected-trip');
     setSelectedPin({
       kind: 'station',
       id: leg.trainNumber,
@@ -362,8 +514,36 @@ export function RouteMapView({
     });
   };
 
+  const handleSelectDayInInspector = (dayNumber: number) => {
+    const day = TRIP_DAYS.find((d) => d.dayNumber === dayNumber);
+    if (!day) return;
+    onSelectTarget({kind: 'day', dayNumber});
+    onRouteModeChange('selected-trip');
+
+    if (day.hotelId) {
+      const hotel = HOTELS.find((h) => h.id === day.hotelId);
+      if (hotel) {
+        setSelectedPin({
+          kind: 'hotel',
+          id: hotel.id,
+          title: `Day ${day.dayNumber} · ${hotel.name}`,
+          subtitle: `${day.chapter} · ${day.shortDate}`,
+          detail: day.headline,
+          coords: hotel.coords,
+          hotelId: hotel.id,
+          mapsUrl: hotel.mapsUrl,
+          weatherLocationId: day.weatherLocationId,
+        });
+        if (day.trainNumbers.length === 0) {
+          mapRef.current?.flyTo({center: hotel.coords, zoom: 10.5, duration: 850});
+        }
+        return;
+      }
+    }
+    setSelectedPin(null);
+  };
+
   const resetFullIndiaView = () => {
-    setSelectedTrainNumber(null);
     setSelectedPin(null);
     mapRef.current?.flyTo({center: [75.8, 21.5], zoom: 4.15, duration: 850});
   };
@@ -373,199 +553,310 @@ export function RouteMapView({
     : null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-      {/* Map Canvas Container */}
-      <div className="lg:col-span-8 relative rounded-3xl overflow-hidden border border-white/15 bg-[#080B10] min-h-[480px] lg:min-h-[680px]">
-        <div ref={mapContainerRef} className="absolute inset-0 w-full h-full" />
+    <div className="space-y-5">
+      {/* Solid M3 Route Line Control Bar */}
+      <section className="rounded-[28px] bg-[var(--md-surface-container)] p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-xs font-medium text-[var(--md-primary)]">
+            <Route className="w-4 h-4" aria-hidden="true" />
+            <span>Route Line Display</span>
+          </div>
+          <p className="text-xs sm:text-sm text-[var(--md-on-surface-variant)]">
+            {activeRouteSpec.summary}
+          </p>
+        </div>
 
-        {/* Top-left floating Liquid Glass filter controls */}
-        <div className="absolute top-4 left-4 right-14 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
-          <div className="glass-dock p-1 rounded-2xl inline-flex items-center gap-1 pointer-events-auto overflow-x-auto no-scrollbar max-w-full">
-            {(
-              [
-                {id: 'all', label: 'Full Circuit'},
-                {id: 'trains', label: '6 Trains'},
-                {id: 'hotels', label: 'Hotels'},
-                {id: 'roads', label: 'Bus Drives'},
-              ] as const
-            ).map((opt) => {
-              const active = filter === opt.id;
+        <div className="flex flex-wrap items-center gap-2">
+          {/* 4-Way M3 Segmented Pill Bar */}
+          <div
+            role="radiogroup"
+            aria-label="Route line display mode"
+            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-[var(--md-surface-container-high)]"
+          >
+            {ROUTE_MODES.map((opt) => {
+              const active = routeMode === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setFilter(opt.id)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                    active ? 'bg-[#E5A93C] text-[#080B10]' : 'text-[#C7D0DE] hover:text-[#F4F6FA]'
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onRouteModeChange(opt.id)}
+                  className={`min-h-[40px] px-3.5 sm:px-4 rounded-full text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    active
+                      ? 'bg-[var(--md-primary)] text-[var(--md-on-primary)]'
+                      : 'text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-highest)] hover:text-[var(--md-on-surface)]'
                   }`}
                 >
-                  {opt.label}
+                  {opt.id === 'none' && <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />}
+                  {opt.id === 'current-train' && (
+                    <TrainFront className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {opt.id === 'selected-trip' && (
+                    <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{opt.label}</span>
                 </button>
               );
             })}
           </div>
+        </div>
+      </section>
 
-          <button
-            type="button"
-            onClick={() => setBasemap((b) => (b === 'dark' ? 'fiord' : 'dark'))}
-            className="glass-dock min-h-[44px] px-3.5 py-2 rounded-2xl text-xs font-medium text-[#F4F6FA] flex items-center gap-1.5 pointer-events-auto cursor-pointer"
-          >
-            <Layers className="w-3.5 h-3.5 text-[#E5A93C]" aria-hidden="true" />
-            <span>{basemap === 'dark' ? 'Dark' : 'Fiord'}</span>
-          </button>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Map Canvas Container */}
+        <div className="lg:col-span-8 relative rounded-[28px] overflow-hidden bg-[var(--md-surface-container-high)] min-h-[480px] lg:min-h-[660px] m3-elevation-2">
+          <div ref={mapContainerRef} className="absolute inset-0 w-full h-full" />
 
-          <button
-            type="button"
-            onClick={resetFullIndiaView}
-            className="glass-dock min-h-[44px] px-3.5 py-2 rounded-2xl text-xs font-medium text-[#C7D0DE] hover:text-[#F4F6FA] flex items-center gap-1.5 pointer-events-auto cursor-pointer"
-          >
-            <Navigation className="w-3.5 h-3.5 text-[#E5A93C]" aria-hidden="true" />
-            <span>Reset View</span>
-          </button>
+          {/* Top-left floating solid M3 map controls */}
+          <div className="absolute top-3.5 left-3.5 right-14 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
+            <button
+              type="button"
+              onClick={() => setShowStations((s) => !s)}
+              aria-pressed={showStations}
+              className={`min-h-[40px] px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer m3-elevation-2 transition-colors ${
+                showStations
+                  ? 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
+                  : 'bg-[var(--md-surface-container-high)] text-[var(--md-on-surface-variant)]'
+              }`}
+            >
+              <TrainFront className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Stations</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowHotels((h) => !h)}
+              aria-pressed={showHotels}
+              className={`min-h-[40px] px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer m3-elevation-2 transition-colors ${
+                showHotels
+                  ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]'
+                  : 'bg-[var(--md-surface-container-high)] text-[var(--md-on-surface-variant)]'
+              }`}
+            >
+              <Hotel className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Stays</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBasemapVariant((v) => (v === 'default' ? 'alt' : 'default'))}
+              className="min-h-[40px] px-3.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer m3-elevation-2 hover:bg-[var(--md-surface-container-highest)] transition-colors"
+            >
+              <Layers className="w-3.5 h-3.5 text-[var(--md-primary)]" aria-hidden="true" />
+              <span className="capitalize">{basemapStyleName}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={resetFullIndiaView}
+              className="min-h-[40px] px-3.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer m3-elevation-2 hover:bg-[var(--md-surface-container-highest)] transition-colors"
+            >
+              <Navigation className="w-3.5 h-3.5 text-[var(--md-primary)]" aria-hidden="true" />
+              <span>Full India</span>
+            </button>
+          </div>
+
+          {/* Solid M3 floating bottom card for selected pin or focused destination */}
+          {(selectedPin || focusLabel) && (
+            <div className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-10 rounded-[24px] bg-[var(--md-surface-container)] p-4 sm:p-5 space-y-3 m3-elevation-3">
+              {selectedPin ? (
+                <>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-mono-tabular font-semibold text-[var(--md-primary)]">
+                        {selectedPin.subtitle}
+                      </div>
+                      <h3 className="font-display text-base font-semibold text-[var(--md-on-surface)] mt-0.5">
+                        {selectedPin.title}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPin(null)}
+                      aria-label="Close pin details"
+                      className="w-9 h-9 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <p className="text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
+                    {selectedPin.detail}
+                  </p>
+
+                  {pinWeather && (
+                    <div className="text-xs font-mono-tabular text-[var(--md-on-surface)] bg-[var(--md-surface-container-high)] rounded-full px-3 py-1.5 inline-flex items-center gap-2">
+                      <span>{Math.round(pinWeather.currentTempC)}°C</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{describeWeatherCode(pinWeather.weatherCode)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{pinWeather.elevationM} m</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {selectedPin.trainNumber && (
+                      <M3Button
+                        variant="tonal"
+                        onClick={() => onOpenTrain(selectedPin.trainNumber!)}
+                        className="min-h-[38px] px-3.5 text-xs"
+                      >
+                        <TrainFront className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Track {selectedPin.trainNumber}</span>
+                      </M3Button>
+                    )}
+                    {selectedPin.hotelId && (
+                      <M3Button
+                        variant="tonal"
+                        onClick={() => onOpenHotel(selectedPin.hotelId!)}
+                        className="min-h-[38px] px-3.5 text-xs"
+                      >
+                        <Hotel className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Stay Details</span>
+                      </M3Button>
+                    )}
+                    {selectedPin.mapsUrl && (
+                      <a
+                        href={selectedPin.mapsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="min-h-[38px] px-3.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-semibold hover:bg-[var(--md-surface-container-highest)] inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Google Maps</span>
+                      </a>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center gap-2.5 text-xs text-[var(--md-on-surface)]">
+                  <MapPin className="w-4 h-4 text-[var(--md-primary)] shrink-0" aria-hidden="true" />
+                  <span>Focused on {focusLabel}. Tap any station badge or teal stay dot.</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Floating selected pin or focus glass overlay */}
-        {(selectedPin || focusLabel) && (
-          <div className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-10 glass-dock rounded-2xl p-4 space-y-2.5">
-            {selectedPin ? (
-              <>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="text-[11px] font-mono-tabular text-[#E5A93C]">
-                      {selectedPin.subtitle}
-                    </div>
-                    <h3 className="font-display text-base font-semibold text-[#F4F6FA] mt-0.5">
-                      {selectedPin.title}
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPin(null)}
-                    className="text-xs text-[#9BA6B8] hover:text-[#F4F6FA] px-2 py-1 cursor-pointer"
-                  >
-                    Close
-                  </button>
-                </div>
-
-                <p className="text-xs text-[#C7D0DE] leading-relaxed">{selectedPin.detail}</p>
-
-                {pinWeather && (
-                  <div className="text-xs font-mono-tabular text-[#9BA6B8]">
-                    {Math.round(pinWeather.currentTempC)}°C · {describeWeatherCode(pinWeather.weatherCode)} ·{' '}
-                    {pinWeather.elevationM} m elev
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  {selectedPin.trainNumber && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenTrain(selectedPin.trainNumber!)}
-                      className="text-xs font-medium text-[#E5A93C] hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <TrainFront className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Track Train {selectedPin.trainNumber}</span>
-                    </button>
-                  )}
-                  {selectedPin.hotelId && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenHotel(selectedPin.hotelId!)}
-                      className="text-xs font-medium text-[#E5A93C] hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Hotel className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Stay Info</span>
-                    </button>
-                  )}
-                  {selectedPin.mapsUrl && (
-                    <a
-                      href={selectedPin.mapsUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-medium text-[#C7D0DE] hover:text-[#F4F6FA] hover:underline flex items-center gap-1"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Google Maps</span>
-                    </a>
-                  )}
-                </div>
-              </>
-            ) : (
-              <div className="flex items-center gap-2 text-xs text-[#F4F6FA]">
-                <MapPin className="w-4 h-4 text-[#E5A93C]" aria-hidden="true" />
-                <span>Focused on {focusLabel} — tap any station code or blue hotel dot.</span>
+        {/* Right Solid M3 Inspector Panel: Pick a Train Leg or Itinerary Day */}
+        <aside className="lg:col-span-4 rounded-[28px] bg-[var(--md-surface-container)] p-5 sm:p-6 flex flex-col justify-between gap-5">
+          <div className="space-y-5">
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-[var(--md-primary)]">
+                Closed-Loop Circuit Inspector
               </div>
-            )}
-          </div>
-        )}
-      </div>
+              <h2 className="font-display text-xl font-semibold text-[var(--md-on-surface)]">
+                Select Trip Leg or Day
+              </h2>
+              <p className="text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
+                Pick any train leg or itinerary day below to isolate its route line on the map, or
+                switch to Current Train or Hide Routes above.
+              </p>
+            </div>
 
-      {/* Right Inspector Rail: Legend, 6 Rail Legs & 5 Road Segments */}
-      <aside className="lg:col-span-4 glass-panel rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-5">
-        <div className="space-y-5">
-          <div className="space-y-1">
-            <div className="text-xs text-[#9BA6B8]">OpenFreeMap Vector · Pre-Baked GeoJSON</div>
-            <h2 className="font-display text-xl font-semibold text-[#F4F6FA]">
-              Closed-Loop Circuit Inspector
-            </h2>
-            <p className="text-xs text-[#9BA6B8] leading-relaxed">
-              Solid amber paths trace all 6 Indian Railways legs starting and ending at TVC. Dashed
-              blue paths trace AC bus and overnight mountain drives.
-            </p>
-          </div>
+            {/* 6 Train Legs Selector */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-[var(--md-on-surface-variant)]">
+                <span>6 Indian Railways Legs</span>
+                <span className="font-mono-tabular text-[var(--md-primary)]">
+                  Current: {currentTrainNumber}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {TRAIN_LEGS.map((leg) => {
+                  const isCurrent = leg.trainNumber === currentTrainNumber;
+                  const isSelected =
+                    routeMode === 'selected-trip' &&
+                    selectedTarget.kind === 'train' &&
+                    selectedTarget.trainNumber === leg.trainNumber;
+                  const isHighlighted =
+                    isSelected || (routeMode === 'current-train' && isCurrent);
+                  return (
+                    <button
+                      key={leg.trainNumber}
+                      type="button"
+                      onClick={() => handleSelectTrainInInspector(leg.trainNumber)}
+                      className={`w-full min-h-[54px] px-3.5 py-2.5 rounded-[18px] text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                        isHighlighted
+                          ? 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
+                          : 'bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] hover:bg-[var(--md-surface-container-highest)]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono-tabular text-xs font-bold">
+                            {leg.trainNumber}
+                          </span>
+                          <span className="text-xs font-semibold truncate">{leg.name}</span>
+                        </div>
+                        <div
+                          className={`text-[11px] font-mono-tabular mt-0.5 ${
+                            isHighlighted
+                              ? 'text-[var(--md-on-primary-container)] opacity-85'
+                              : 'text-[var(--md-on-surface-variant)]'
+                          }`}
+                        >
+                          {leg.originCode} {leg.departureTime} -&gt; {leg.destinationCode}{' '}
+                          {leg.arrivalTime} · {leg.dateLabel}
+                        </div>
+                      </div>
+                      {isCurrent && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] shrink-0">
+                          Now
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-          <div className="space-y-2">
-            <div className="text-xs font-medium text-[#C7D0DE]">Focus Rail Leg</div>
-            <div className="divide-y divide-white/10">
-              {TRAIN_LEGS.map((leg) => {
-                const active = selectedTrainNumber === leg.trainNumber;
-                return (
-                  <button
-                    key={leg.trainNumber}
-                    type="button"
-                    onClick={() => handleSelectLeg(leg.trainNumber)}
-                    className={`w-full min-h-[52px] py-2.5 px-3 -mx-3 rounded-xl text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                      active ? 'bg-[#E5A93C]/15' : 'hover:bg-white/[0.05]'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono-tabular text-xs font-semibold text-[#E5A93C]">
-                          {leg.trainNumber}
-                        </span>
-                        <span className="text-xs font-medium text-[#F4F6FA] truncate">
-                          {leg.name}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[#9BA6B8] font-mono-tabular mt-0.5">
-                        {leg.originCode} {leg.departureTime} -&gt; {leg.destinationCode}{' '}
-                        {leg.arrivalTime} · {leg.dateLabel}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+            {/* Day-by-Day Route Filter */}
+            <div className="space-y-2 pt-3 border-t border-[var(--md-outline-variant)]/50">
+              <label
+                htmlFor="map-day-select"
+                className="block text-xs font-semibold text-[var(--md-on-surface-variant)]"
+              >
+                Or Isolate an Itinerary Day
+              </label>
+              <select
+                id="map-day-select"
+                value={selectedTarget.kind === 'day' ? String(selectedTarget.dayNumber) : ''}
+                onChange={(e) => {
+                  const val = Number.parseInt(e.target.value, 10);
+                  if (!Number.isNaN(val)) handleSelectDayInInspector(val);
+                }}
+                className="w-full min-h-[46px] px-3.5 rounded-[16px] bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-medium border border-[var(--md-outline-variant)] focus:outline-none focus:border-[var(--md-primary)] cursor-pointer"
+              >
+                <option value="" disabled>
+                  Choose Day 1 - Day 16...
+                </option>
+                {TRIP_DAYS.map((d) => (
+                  <option key={d.dayNumber} value={d.dayNumber}>
+                    Day {d.dayNumber} ({d.shortDate}) · {d.chapter}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-white/10">
-            <div className="text-xs font-medium text-[#C7D0DE]">Highway & Mountain Drives</div>
-            <ul className="space-y-2 text-xs text-[#9BA6B8]">
-              {ROAD_SEGMENTS.map((seg) => (
-                <li key={seg.id} className="flex items-baseline justify-between gap-2">
-                  <span className="text-[#C7D0DE]">{seg.label}</span>
-                  <span className="font-mono-tabular text-[11px] shrink-0">{seg.durationLabel}</span>
-                </li>
-              ))}
-            </ul>
+          {/* Solid M3 Legend */}
+          <div className="pt-4 border-t border-[var(--md-outline-variant)]/50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--md-on-surface-variant)]">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-4 h-1 rounded-full bg-[var(--md-primary)]" />
+                Rail
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-4 h-0.5 border-t-2 border-dashed border-[var(--md-secondary)]" />
+                Bus
+              </span>
+            </div>
+            <span>MapLibre GL · OpenFreeMap</span>
           </div>
-        </div>
-
-        <div className="pt-4 border-t border-white/10 flex items-center justify-between text-[11px] text-[#9BA6B8]">
-          <span>MapLibre GL + OpenFreeMap</span>
-          <span>6 Trains · 6 Stays</span>
-        </div>
-      </aside>
+        </aside>
+      </div>
     </div>
   );
 }

@@ -1,7 +1,9 @@
 import {ArrowRight, Clock, Compass, RotateCcw} from 'lucide-react';
+import {motion} from 'motion/react';
 import {useEffect, useMemo, useState} from 'react';
 import {TRIP_DAYS} from '../data/tripData';
 import {computeLiveTripMoment} from '../utils/tripUtils';
+import {M3Button} from './M3Button';
 
 interface LiveTripBannerProps {
   simulatedTimestamp: number | null;
@@ -36,18 +38,20 @@ export function LiveTripBanner({
 
   const effectiveNow = simulatedTimestamp ?? tickNow;
   const moment = useMemo(() => computeLiveTripMoment(effectiveNow), [effectiveNow]);
-
   const activeDayIndex = TRIP_DAYS.findIndex((d) => d.dayNumber === moment.activeDay.dayNumber);
 
   return (
-    <section
-      aria-label="Live Trip Status"
-      className="glass-panel rounded-3xl p-5 sm:p-6"
+    <motion.section
+      initial={{opacity: 0, y: 12}}
+      animate={{opacity: 1, y: 0}}
+      transition={{duration: 0.32, ease: [0.2, 0, 0, 1]}}
+      aria-label="Departure Countdown Hero"
+      className="m3-hero-gradient rounded-[28px] p-6 sm:p-8 text-[var(--md-on-hero)]"
     >
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-        <div className="space-y-1.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#9BA6B8]">
-            <span className="font-medium text-[#E5A93C]">{moment.countdownLabel}</span>
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+        <div className="space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-[var(--md-on-hero-muted)]">
+            <span className="uppercase tracking-wider">{moment.countdownLabel}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono-tabular">
               Day {moment.activeDay.dayNumber} of 16 ({moment.activeDay.shortDate})
@@ -55,74 +59,69 @@ export function LiveTripBanner({
             {simulatedTimestamp !== null && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#60A5FA]">Preview clock active</span>
+                <span className="font-semibold text-white">Preview Clock</span>
               </>
             )}
           </div>
 
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#F4F6FA] tracking-tight">
+          <h1 className="font-display text-2xl sm:text-3xl lg:text-[32px] font-bold tracking-tight leading-tight text-white">
             {moment.countdownTargetTitle}
           </h1>
 
-          <p className="text-sm text-[#9BA6B8] max-w-2xl">
+          <p className="text-sm sm:text-base text-[var(--md-on-hero-muted)] max-w-2xl leading-relaxed">
             {moment.activeDay.chapter} — {moment.activeDay.headline}
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-start sm:items-center gap-4 shrink-0">
-          <div className="flex items-center gap-3">
-            <Clock className="w-5 h-5 text-[#E5A93C] shrink-0" aria-hidden="true" />
+        <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-start sm:items-center gap-5 shrink-0">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-black/25 flex items-center justify-center shrink-0">
+              <Clock className="w-5 h-5 text-white" aria-hidden="true" />
+            </div>
             <div>
-              <div className="font-mono-tabular text-2xl sm:text-3xl font-semibold text-[#F4F6FA] leading-none">
+              <div className="font-mono-tabular text-3xl sm:text-4xl font-bold text-white leading-none tracking-tight">
                 {moment.countdownText}
               </div>
-              <div className="text-xs text-[#9BA6B8] mt-1">IST (Asia/Kolkata)</div>
+              <div className="text-xs text-[var(--md-on-hero-muted)] mt-1.5">
+                IST (Asia/Kolkata)
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             {moment.nextTrain ? (
-              <button
-                type="button"
+              <M3Button
+                variant="hero-filled"
                 onClick={() => onOpenTrain(moment.nextTrain!.trainNumber)}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#E5A93C] text-[#080B10] text-sm font-semibold hover:bg-[#ebb756] active:scale-[0.98] transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Track {moment.nextTrain.trainNumber}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
+              </M3Button>
             ) : (
-              <button
-                type="button"
-                onClick={onOpenMap}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#E5A93C] text-[#080B10] text-sm font-semibold hover:bg-[#ebb756] active:scale-[0.98] transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
+              <M3Button variant="hero-filled" onClick={onOpenMap}>
                 <Compass className="w-4 h-4" aria-hidden="true" />
-                <span>Open Route Map</span>
-              </button>
+                <span>View on Map</span>
+              </M3Button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setShowSimulator((s) => !s)}
-              className="glass-control min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-medium text-[#C7D0DE] whitespace-nowrap shrink-0 cursor-pointer"
-            >
+            <M3Button variant="hero-tonal" onClick={() => setShowSimulator((s) => !s)}>
               {showSimulator ? 'Hide Preview' : 'Preview Date'}
-            </button>
+            </M3Button>
           </div>
         </div>
       </div>
 
       {showSimulator && (
-        <div className="mt-5 pt-4 border-t border-white/10">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <p className="text-xs text-[#9BA6B8]">
-              Test how the Live Trip banner behaves at key moments during the December 2026 tour:
+        <div className="mt-6 rounded-[20px] bg-black/25 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-[var(--md-on-hero-muted)]">
+              Simulate any milestone during the December 2026 tour:
             </p>
             {simulatedTimestamp !== null && (
               <button
                 type="button"
                 onClick={() => onSimulateTimestamp(null)}
-                className="text-xs font-medium text-[#E5A93C] hover:underline flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[36px] px-3 rounded-full text-xs font-semibold text-white hover:bg-white/10 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Return to live clock</span>
@@ -144,10 +143,10 @@ export function LiveTripBanner({
                     );
                     if (matchedDayIdx >= 0) onJumpToDay(matchedDayIdx);
                   }}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[40px] px-4 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     isSelected
-                      ? 'bg-[#E5A93C] text-[#080B10]'
-                      : 'glass-control text-[#C7D0DE]'
+                      ? 'bg-white text-[#231400]'
+                      : 'bg-black/30 text-white hover:bg-black/45'
                   }`}
                 >
                   {preset.label}
@@ -158,7 +157,7 @@ export function LiveTripBanner({
               <button
                 type="button"
                 onClick={() => onJumpToDay(activeDayIndex)}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium text-[#9BA6B8] hover:text-[#F4F6FA] cursor-pointer"
+                className="min-h-[40px] px-4 py-1.5 rounded-full text-xs font-semibold text-[var(--md-on-hero-muted)] hover:text-white hover:bg-white/10 cursor-pointer"
               >
                 Focus Active Day
               </button>
@@ -166,6 +165,6 @@ export function LiveTripBanner({
           </div>
         </div>
       )}
-    </section>
+    </motion.section>
   );
 }

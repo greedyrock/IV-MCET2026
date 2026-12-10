@@ -12,6 +12,8 @@ export type WeatherLocationId =
   | 'triund'
   | 'goa';
 
+export type DayAccentKey = 'default' | 'agra' | 'jaisalmer' | 'manali' | 'triund' | 'goa';
+
 export type AppTab = 'itinerary' | 'map' | 'trains' | 'essentials';
 
 export interface ActivityItem {
@@ -33,15 +35,14 @@ export interface TripNotice {
 
 export interface TripDay {
   dayNumber: number;
-  isoDate: string; // YYYY-MM-DD
-  shortDate: string; // Dec 16
-  weekday: string; // Wed
+  isoDate: string;
+  shortDate: string;
+  weekday: string;
   chapter: string;
   headline: string;
   climateZone: ClimateZone;
+  accentKey: DayAccentKey;
   weatherLocationId: WeatherLocationId;
-  backdropImage: string;
-  fallbackGradient: string;
   transportMode: TransportMode;
   mealsIncluded: string;
   hotelId?: string;
@@ -56,7 +57,7 @@ export interface TrainStationStop {
   time: string;
   dayOffset: number;
   note?: string;
-  coords: [number, number]; // [lng, lat]
+  coords: [number, number];
 }
 
 export interface TrainLeg {
@@ -64,7 +65,7 @@ export interface TrainLeg {
   name: string;
   legOrder: number;
   dateLabel: string;
-  departureIsoIst: string; // YYYY-MM-DDTHH:mm:00+05:30
+  departureIsoIst: string;
   arrivalIsoIst: string;
   originCode: string;
   originName: string;
@@ -76,10 +77,8 @@ export interface TrainLeg {
   runningDays: string;
   haltWarning?: string;
   connectionNote?: string;
-  wakeupAlertIsoIst?: string;
-  wakeupLabel?: string;
   stops: TrainStationStop[];
-  routeCoords: [number, number][]; // [lng, lat] polyline
+  routeCoords: [number, number][];
   checklistItems: string[];
 }
 
@@ -89,6 +88,7 @@ export interface RoadSegment {
   dateLabel: string;
   mode: 'ac-bus' | 'night-bus';
   durationLabel: string;
+  dayNumbers: number[];
   coords: [number, number][];
 }
 
@@ -105,7 +105,7 @@ export interface HotelStay {
   mealsIncluded: string;
   highlights: string[];
   weatherLocationId: WeatherLocationId;
-  coords: [number, number]; // [lng, lat]
+  coords: [number, number];
   mapsUrl: string;
 }
 
@@ -173,6 +173,6 @@ export interface BerthResult {
   maxBerths: number;
   berthType: 'Lower' | 'Middle' | 'Upper' | 'Side Lower' | 'Side Upper';
   bayNumber: number;
-  slotIndexInBay: number; // 0-based position within the bay
+  slotIndexInBay: number;
   isSideBerth: boolean;
 }

@@ -17,6 +17,7 @@ import {
   PACKING_ITEMS,
 } from '../data/tripData';
 import type {PackingItem, WeatherLocationId, WeatherSnapshot} from '../types/trip';
+import {M3Button} from './M3Button';
 
 interface EssentialsViewProps {
   focusedHotelId: string | null;
@@ -111,17 +112,17 @@ export function EssentialsView({
 
   return (
     <div className="space-y-6">
-      {/* Sub-navigation segmented buttons */}
+      {/* M3 Segmented Pill Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div
           role="tablist"
           aria-label="Trip essentials sections"
-          className="glass-panel-subtle inline-flex items-center gap-1 p-1 rounded-2xl"
+          className="inline-flex items-center gap-1.5 p-1.5 rounded-full bg-[var(--md-surface-container)]"
         >
           {(
             [
               {id: 'hotels', label: 'Hotels & Package'},
-              {id: 'packing', label: `Packing List (${packedCount}/${PACKING_ITEMS.length})`},
+              {id: 'packing', label: `Packing (${packedCount}/${PACKING_ITEMS.length})`},
               {id: 'sos', label: 'SOS & Contacts'},
             ] as const
           ).map((tab) => {
@@ -136,8 +137,10 @@ export function EssentialsView({
                   setSubTab(tab.id);
                   if (tab.id !== 'hotels') onClearFocusedHotel();
                 }}
-                className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  active ? 'bg-[#E5A93C] text-[#080B10]' : 'text-[#C7D0DE] hover:text-[#F4F6FA]'
+                className={`min-h-[42px] px-5 py-2 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]'
+                    : 'text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)]'
                 }`}
               >
                 {tab.label}
@@ -146,7 +149,7 @@ export function EssentialsView({
           })}
         </div>
 
-        <p className="text-xs text-[#9BA6B8]">
+        <p className="text-xs text-[var(--md-on-surface-variant)]">
           All stays, policies, checklists, and emergency numbers work 100% offline.
         </p>
       </div>
@@ -161,46 +164,58 @@ export function EssentialsView({
               return (
                 <article
                   key={hotel.id}
-                  className={`glass-panel rounded-3xl p-6 flex flex-col justify-between gap-4 transition-all ${
-                    isHighlighted ? 'ring-1 ring-[#E5A93C]' : ''
+                  className={`rounded-[28px] p-6 flex flex-col justify-between gap-4 transition-colors ${
+                    isHighlighted
+                      ? 'bg-[var(--md-surface-container-highest)] ring-2 ring-[var(--md-primary)]'
+                      : 'bg-[var(--md-surface-container)]'
                   }`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <div className="text-xs text-[#E5A93C] font-medium">
+                        <div className="text-xs font-semibold text-[var(--md-primary)]">
                           {hotel.city} · {hotel.dates}
                         </div>
-                        <h3 className="font-display text-xl font-semibold text-[#F4F6FA] mt-1">
+                        <h3 className="font-display text-xl font-bold text-[var(--md-on-surface)] mt-1">
                           {hotel.name}
                         </h3>
                       </div>
-                      <Hotel className="w-5 h-5 text-[#9BA6B8] shrink-0" aria-hidden="true" />
+                      <span className="w-10 h-10 rounded-2xl bg-[var(--md-surface-container-high)] flex items-center justify-center shrink-0 text-[var(--md-on-surface-variant)]">
+                        <Hotel className="w-5 h-5" aria-hidden="true" />
+                      </span>
                     </div>
 
-                    <p className="text-xs text-[#9BA6B8] leading-relaxed">{hotel.neighborhood}</p>
+                    <p className="text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
+                      {hotel.neighborhood}
+                    </p>
 
-                    <div className="pt-2 border-t border-white/10 space-y-1.5 text-xs text-[#C7D0DE]">
+                    <div className="pt-3 border-t border-[var(--md-outline-variant)] space-y-1.5 text-xs text-[var(--md-on-surface)]">
                       <div>
-                        <span className="text-[#9BA6B8]">Stay:</span> {hotel.stayType} ·{' '}
-                        {hotel.sharingBasis}
+                        <span className="text-[var(--md-on-surface-variant)]">Stay:</span>{' '}
+                        {hotel.stayType} · {hotel.sharingBasis}
                       </div>
                       <div className="font-mono-tabular">
-                        <span className="text-[#9BA6B8] font-sans">Check-in / out:</span>{' '}
+                        <span className="text-[var(--md-on-surface-variant)] font-sans">
+                          Check-in / out:
+                        </span>{' '}
                         {hotel.checkIn} / {hotel.checkOut}
                       </div>
                       <div>
-                        <span className="text-[#9BA6B8]">Meals:</span> {hotel.mealsIncluded}
+                        <span className="text-[var(--md-on-surface-variant)]">Meals:</span>{' '}
+                        {hotel.mealsIncluded}
                       </div>
                       {weather && (
                         <div className="font-mono-tabular">
-                          <span className="text-[#9BA6B8] font-sans">Forecast:</span>{' '}
-                          {Math.round(weather.minC)}°C to {Math.round(weather.maxC)}°C ({weather.elevationM} m)
+                          <span className="text-[var(--md-on-surface-variant)] font-sans">
+                            Forecast:
+                          </span>{' '}
+                          {Math.round(weather.minC)}°C to {Math.round(weather.maxC)}°C (
+                          {weather.elevationM} m)
                         </div>
                       )}
                     </div>
 
-                    <ul className="space-y-1.5 pt-2 text-xs text-[#9BA6B8]">
+                    <ul className="space-y-1.5 pt-2 text-xs text-[var(--md-on-surface-variant)]">
                       {hotel.highlights.map((hl) => (
                         <li key={hl} className="leading-relaxed">
                           • {hl}
@@ -209,12 +224,12 @@ export function EssentialsView({
                     </ul>
                   </div>
 
-                  <div className="pt-3 border-t border-white/10 flex items-center justify-between">
+                  <div className="pt-3 border-t border-[var(--md-outline-variant)]">
                     <a
                       href={hotel.mapsUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-xs font-medium text-[#E5A93C] hover:underline flex items-center gap-1.5"
+                      className="min-h-[40px] px-3 -ml-3 rounded-full text-xs font-semibold text-[var(--md-primary)] hover:bg-[var(--md-surface-container-high)] inline-flex items-center gap-1.5 transition-colors"
                     >
                       <span>Open in Google Maps</span>
                       <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -225,35 +240,34 @@ export function EssentialsView({
             })}
           </div>
 
-          {/* Package Inclusions, Exclusions & Rules */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <section className="glass-panel rounded-3xl p-6 space-y-3">
-              <h3 className="font-display text-lg font-semibold text-[#F4F6FA]">
+            <section className="rounded-[28px] bg-[var(--md-surface-container)] p-6 space-y-3">
+              <h3 className="font-display text-lg font-bold text-[var(--md-on-surface)]">
                 Package Inclusions
               </h3>
-              <ul className="space-y-2 text-xs text-[#C7D0DE] leading-relaxed">
+              <ul className="space-y-2 text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
                 {PACKAGE_INCLUSIONS.map((item) => (
                   <li key={item}>• {item}</li>
                 ))}
               </ul>
             </section>
 
-            <section className="glass-panel rounded-3xl p-6 space-y-3">
-              <h3 className="font-display text-lg font-semibold text-[#F4F6FA]">
+            <section className="rounded-[28px] bg-[var(--md-surface-container)] p-6 space-y-3">
+              <h3 className="font-display text-lg font-bold text-[var(--md-on-surface)]">
                 Not Included (Self-Expense)
               </h3>
-              <ul className="space-y-2 text-xs text-[#C7D0DE] leading-relaxed">
+              <ul className="space-y-2 text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
                 {PACKAGE_EXCLUSIONS.map((item) => (
                   <li key={item}>• {item}</li>
                 ))}
               </ul>
             </section>
 
-            <section className="glass-panel rounded-3xl p-6 space-y-3">
-              <h3 className="font-display text-lg font-semibold text-[#F4F6FA]">
+            <section className="rounded-[28px] bg-[var(--md-surface-container)] p-6 space-y-3">
+              <h3 className="font-display text-lg font-bold text-[var(--md-on-surface)]">
                 Important Group Policies
               </h3>
-              <ul className="space-y-2 text-xs text-[#C7D0DE] leading-relaxed">
+              <ul className="space-y-2 text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
                 {IMPORTANT_POLICIES.map((item) => (
                   <li key={item}>• {item}</li>
                 ))}
@@ -263,37 +277,32 @@ export function EssentialsView({
         </div>
       )}
 
-      {/* WEATHER-AWARE 4-CLIMATE PACKING LIST */}
+      {/* PACKING LIST */}
       {subTab === 'packing' && (
         <div className="space-y-6">
-          <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <Snowflake className="w-5 h-5 text-[#60A5FA] shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="rounded-[28px] bg-[var(--md-weather-cool)] text-[var(--md-on-weather-cool)] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <Snowflake className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <h2 className="font-display text-lg font-semibold text-[#F4F6FA]">
-                  Four-Climate Temperature Span:{' '}
-                  <span className="font-mono-tabular text-[#60A5FA]">
+                <h2 className="font-display text-lg font-bold">
+                  Four-Climate Span:{' '}
+                  <span className="font-mono-tabular">
                     {Math.round(Math.min(triundMin, manaliMin))}°C
                   </span>{' '}
-                  to{' '}
-                  <span className="font-mono-tabular text-[#E5A93C]">{Math.round(goaMax)}°C</span>
+                  to <span className="font-mono-tabular">{Math.round(goaMax)}°C</span>
                 </h2>
-                <p className="text-xs text-[#9BA6B8] max-w-2xl leading-relaxed">
+                <p className="text-xs opacity-90 max-w-2xl leading-relaxed">
                   Pack modular layers. You move from sub-zero Himalayan nights in Manali and Triund
-                  straight into 31°C coastal Goa within 48 hours. Your checklist saves locally on this
+                  straight into warm coastal Goa within 48 hours. Progress saves locally on this
                   device.
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={resetPacking}
-              className="glass-control min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium text-[#C7D0DE] flex items-center gap-2 self-start md:self-center shrink-0 cursor-pointer"
-            >
+            <M3Button variant="outlined" compact onClick={resetPacking} className="self-start">
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Reset List</span>
-            </button>
+            </M3Button>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -301,17 +310,20 @@ export function EssentialsView({
               const items = PACKING_ITEMS.filter((i) => i.category === category);
               const doneInCat = items.filter((i) => checkedIds[i.id]).length;
               return (
-                <section key={category} className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-white/10">
-                    <h3 className="font-display text-lg font-semibold text-[#F4F6FA]">
+                <section
+                  key={category}
+                  className="rounded-[28px] bg-[var(--md-surface-container)] p-6 space-y-4"
+                >
+                  <div className="flex items-center justify-between pb-3 border-b border-[var(--md-outline-variant)]">
+                    <h3 className="font-display text-lg font-bold text-[var(--md-on-surface)]">
                       {CATEGORY_LABELS[category]}
                     </h3>
-                    <span className="font-mono-tabular text-xs text-[#9BA6B8]">
+                    <span className="font-mono-tabular text-xs font-semibold text-[var(--md-on-surface-variant)]">
                       {doneInCat} / {items.length}
                     </span>
                   </div>
 
-                  <div className="divide-y divide-white/10">
+                  <div className="divide-y divide-[var(--md-outline-variant)]">
                     {items.map((item) => {
                       const checked = Boolean(checkedIds[item.id]);
                       return (
@@ -319,32 +331,34 @@ export function EssentialsView({
                           key={item.id}
                           type="button"
                           onClick={() => toggleItem(item.id)}
-                          className="w-full min-h-[52px] py-3.5 text-left flex items-start gap-3.5 group cursor-pointer"
+                          className="w-full min-h-[56px] py-3.5 text-left flex items-start gap-3.5 group cursor-pointer"
                         >
                           <span
-                            className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                            className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors ${
                               checked
-                                ? 'bg-[#E5A93C] border-[#E5A93C] text-[#080B10]'
-                                : 'border-white/25 bg-white/5 group-hover:border-white/40'
+                                ? 'bg-[var(--md-primary)] border-[var(--md-primary)] text-[var(--md-on-primary)]'
+                                : 'border-[var(--md-outline)] bg-transparent group-hover:border-[var(--md-on-surface)]'
                             }`}
                           >
-                            {checked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                            {checked && <Check className="w-3.5 h-3.5 stroke-[2.8]" />}
                           </span>
                           <span className="flex-1 min-w-0">
                             <span
                               className={`block text-sm font-medium leading-snug ${
-                                checked ? 'line-through text-[#9BA6B8]' : 'text-[#F4F6FA]'
+                                checked
+                                  ? 'line-through text-[var(--md-on-surface-variant)]'
+                                  : 'text-[var(--md-on-surface)]'
                               }`}
                             >
                               {item.label}
                               {item.mandatory && !checked && (
-                                <span className="ml-2 text-xs text-[#E5A93C] font-normal">
+                                <span className="ml-2 text-xs text-[var(--md-primary)] font-semibold">
                                   Required
                                 </span>
                               )}
                             </span>
                             {item.note && (
-                              <span className="block text-xs text-[#9BA6B8] mt-1 leading-relaxed">
+                              <span className="block text-xs text-[var(--md-on-surface-variant)] mt-1 leading-relaxed">
                                 {item.note}
                               </span>
                             )}
@@ -363,16 +377,13 @@ export function EssentialsView({
       {/* SOS & CONTACTS */}
       {subTab === 'sos' && (
         <div className="space-y-6">
-          <div className="glass-panel rounded-3xl p-5 sm:p-6 flex items-start gap-3.5">
-            <ShieldAlert className="w-5 h-5 text-[#F87171] shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="rounded-[28px] bg-[var(--md-error-container)] text-[var(--md-on-error-container)] p-6 flex items-start gap-3.5">
+            <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-1">
-              <h2 className="font-display text-lg font-semibold text-[#F4F6FA]">
-                Emergency & Group Contacts
-              </h2>
-              <p className="text-xs text-[#9BA6B8] leading-relaxed">
+              <h2 className="font-display text-lg font-bold">Emergency & Group Contacts</h2>
+              <p className="text-xs leading-relaxed opacity-90">
                 Tap any phone number to open your dialer immediately even without mobile data. Save
-                your Faculty Coordinator and Bus Lead numbers locally below before departing
-                Thiruvananthapuram.
+                your Faculty Coordinator and Bus Lead numbers locally below before departure.
               </p>
             </div>
           </div>
@@ -387,45 +398,47 @@ export function EssentialsView({
               return (
                 <div
                   key={contact.id}
-                  className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4"
+                  className="rounded-[28px] bg-[var(--md-surface-container)] p-6 flex flex-col justify-between gap-4"
                 >
                   <div>
-                    <div className="text-xs text-[#9BA6B8]">{contact.role}</div>
-                    <h3 className="font-display text-lg font-semibold text-[#F4F6FA] mt-1">
+                    <div className="text-xs text-[var(--md-on-surface-variant)]">
+                      {contact.role}
+                    </div>
+                    <h3 className="font-display text-lg font-bold text-[var(--md-on-surface)] mt-1">
                       {contact.label}
                     </h3>
                   </div>
 
                   {contact.editable ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       <input
                         type="tel"
                         value={phoneValue}
                         onChange={(e) => updateCustomPhone(contact.id, e.target.value)}
                         placeholder="+91 98XXX XXXXX"
                         aria-label={`${contact.label} phone number`}
-                        className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] border border-white/15 text-sm font-mono-tabular text-[#F4F6FA] placeholder:text-[#9BA6B8]/60 focus:outline-none focus:border-[#E5A93C]"
+                        className="flex-1 min-h-[48px] px-4 rounded-2xl bg-[var(--md-surface-container-high)] border border-[var(--md-outline-variant)] text-sm font-mono-tabular text-[var(--md-on-surface)] placeholder:text-[var(--md-on-surface-variant)] focus:outline-none focus:border-[var(--md-primary)]"
                       />
                       {cleanTel.length >= 3 && (
                         <a
                           href={`tel:${cleanTel}`}
-                          className="min-h-[44px] px-4 rounded-xl bg-[#E5A93C] text-[#080B10] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                          className="min-h-[48px] px-5 rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
                         >
-                          <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Phone className="w-4 h-4" aria-hidden="true" />
                           <span>Call</span>
                         </a>
                       )}
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
-                      <span className="font-mono-tabular text-lg font-semibold text-[#F4F6FA]">
+                    <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--md-outline-variant)]">
+                      <span className="font-mono-tabular text-lg font-bold text-[var(--md-on-surface)]">
                         {phoneValue}
                       </span>
                       <a
                         href={`tel:${cleanTel}`}
-                        className="min-h-[44px] px-4 py-2 rounded-xl bg-[#E5A93C] text-[#080B10] text-xs font-semibold hover:bg-[#ebb756] flex items-center gap-2 whitespace-nowrap"
+                        className="min-h-[48px] px-5 py-2 rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap hover:brightness-105 transition-all"
                       >
-                        <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                        <Phone className="w-4 h-4" aria-hidden="true" />
                         <span>Call Now</span>
                       </a>
                     </div>

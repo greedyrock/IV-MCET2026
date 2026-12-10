@@ -8,7 +8,8 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
-const TRAINTRACK_BASE_URL = (process.env.TRAINTRACK_BASE_URL || '').replace(/\/+$/, '');
+const RAILENGINE_BASE_URL = 'https://railway-engine.apkscope.workers.dev';
+const RAILENGINE_API_KEY = (process.env.RAILENGINE_API_KEY || '').trim();
 
 interface WeatherPointConfig {
   id: string;
@@ -68,9 +69,9 @@ interface TrainStatusSnapshot {
   notice?: string;
 }
 
-const WEATHER_TTL_MS = 30 * 60 * 1000; // 30 minutes shared TTL across all 100 users
+const WEATHER_TTL_MS = 30 * 60 * 1000;
 const WEATHER_STALE_MS = 6 * 60 * 60 * 1000;
-const TRAIN_ACTIVE_TTL_MS = 5 * 60 * 1000; // 5 minutes active window TTL
+const TRAIN_ACTIVE_TTL_MS = 5 * 60 * 1000;
 const TRAIN_STALE_MS = 30 * 60 * 1000;
 
 let weatherCache: {data: Record<string, WeatherSnapshot>; fetchedAt: number} | null = null;
@@ -268,10 +269,10 @@ async function fetchAllWeatherFromOpenMeteo(): Promise<Record<string, WeatherSna
         return;
       }
 
-      const elev = typeof entry.elevation === 'number' ? Math.round(entry.elevation) : pt.elevation || 0;
+      const elev =
+        typeof entry.elevation === 'number' ? Math.round(entry.elevation) : pt.elevation || 0;
       const tempRaw = Number(entry.current.temperature_2m ?? 20);
       const feelsRaw = Number(entry.current.apparent_temperature ?? tempRaw);
-      // If Open-Meteo grid elevation differs markedly from Triund ridge (2850m), apply standard 6.5 C / 1000m lapse rate refinement
       const targetElev = pt.elevation ?? elev;
       const lapseOffset = pt.id === 'triund' && elev < 2400 ? -((targetElev - elev) / 1000) * 6.5 : 0;
 
@@ -285,8 +286,12 @@ async function fetchAllWeatherFromOpenMeteo(): Promise<Record<string, WeatherSna
         windKmh: Math.round(Number(entry.current.wind_speed_10m ?? 0)),
         precipProb: Number(entry.daily.precipitation_probability_max?.[0] ?? 0),
         snowfallCm: Number(entry.current.snowfall ?? 0),
-        minC: Math.round((Number(entry.daily.temperature_2m_min?.[0] ?? tempRaw - 4) + lapseOffset) * 10) / 10,
-        maxC: Math.round((Number(entry.daily.temperature_2m_max?.[0] ?? tempRaw + 4) + lapseOffset) * 10) / 10,
+        minC:
+          Math.round((Number(entry.daily.temperature_2m_min?.[0] ?? tempRaw - 4) + lapseOffset) * 10) /
+          10,
+        maxC:
+          Math.round((Number(entry.daily.temperature_2m_max?.[0] ?? tempRaw + 4) + lapseOffset) * 10) /
+          10,
         precipMaxProb: Number(entry.daily.precipitation_probability_max?.[0] ?? 0),
         snowfallSumCm: Number(entry.daily.snowfall_sum?.[0] ?? 0),
         sunrise: extractHHMM(entry.daily.sunrise?.[0]),
@@ -328,14 +333,12 @@ async function getWeatherCached(): Promise<{
     };
   }
 
-  // Single-flight coalescing
   if (!weatherInFlight) {
     weatherInFlight = fetchAllWeatherFromOpenMeteo().finally(() => {
       weatherInFlight = null;
     });
   }
 
-  // Stale-while-revalidate: if we have reasonably fresh cache, return immediately while background refresh runs
   if (weatherCache && now - weatherCache.fetchedAt < WEATHER_STALE_MS) {
     const stale: Record<string, WeatherSnapshot> = {};
     for (const [k, v] of Object.entries(weatherCache.data)) {
@@ -351,43 +354,126 @@ async function getWeatherCached(): Promise<{
   return {locations: fresh, cacheAgeSeconds: 0};
 }
 
-function parseTrainTrackResponse(trainNumber: string, payload: unknown, now: number): TrainStatusSnapshot {
+function parseRailEngineResponse(
+  trainNumber: string,
+  payload: unknown,
+  now: number,
+): TrainStatusSnapshot {
   const events: TrainEvent[] = [];
   let delayMinutes: number | null = null;
-  let currentStatus = 'Live running events retrieved from TrainTrack.';
+  let currentStatus = 'Live running status retrieved from RailEngine.';
+  let notice: string | undefined;
 
   if (payload && typeof payload === 'object') {
-    const obj = payload as Record<string, unknown>;
-    const rawEvents = Array.isArray(obj.events)
-      ? obj.events
-      : Array.isArray(obj.data)
-        ? obj.data
-        : Array.isArray(payload)
-          ? payload
-          : [];
+    const envelope = payload as Record<string, unknown>;
+    const errorField = envelope.error;
+    if (errorField && typeof errorField === 'object') {
+      const errObj = errorField as Record<string, unknown>;
+      const errMsg = String(errObj.message || errObj.code || 'RailEngine returned an error.');
+      return {
+        trainNumber,
+        source: 'scheduled-fallback',
+        fetchedAt: now,
+        stale: true,
+        delayMinutes: null,
+        currentStatus: errMsg,
+        events: [],
+        upstreamConfigured: true,
+        notice: 'Showing scheduled timetable while RailEngine reports no active live run.',
+      };
+    }
 
-    for (const item of rawEvents) {
-      if (item && typeof item === 'object') {
-        const rec = item as Record<string, unknown>;
-        const station = String(rec.station || rec.station_name || rec.location || 'Station update');
-        const status = String(rec.status || rec.event || rec.type || rec.message || 'Update');
-        const time = String(rec.time || rec.timestamp || rec.actual_time || '--:--');
-        events.push({station, status, time, raw: typeof rec.raw === 'string' ? rec.raw : undefined});
-      } else if (typeof item === 'string') {
-        events.push({station: 'NTES Event', status: item, time: '--:--'});
+    const data =
+      envelope.data && typeof envelope.data === 'object'
+        ? (envelope.data as Record<string, unknown>)
+        : envelope;
+
+    // Extract delay if provided under common RailEngine fields
+    const rawDelay =
+      data.delay_minutes ??
+      data.delayMinutes ??
+      data.delay ??
+      data.late_mins ??
+      data.current_delay;
+    if (typeof rawDelay === 'number' && Number.isFinite(rawDelay)) {
+      delayMinutes = rawDelay;
+    } else if (typeof rawDelay === 'string') {
+      const m = rawDelay.match(/-?\d+/);
+      if (m) delayMinutes = Number.parseInt(m[0], 10);
+    }
+
+    // Extract station route/events array
+    const candidateArrays = [
+      data.stations,
+      data.route,
+      data.events,
+      data.stops,
+      data.upcoming_stations,
+      data.previous_stations,
+    ];
+
+    for (const arr of candidateArrays) {
+      if (!Array.isArray(arr) || arr.length === 0) continue;
+      for (const item of arr) {
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          const stName = String(
+            rec.station_name || rec.stationName || rec.station || rec.name || rec.code || 'Station',
+          );
+          const stCode = rec.station_code || rec.stationCode || rec.code;
+          const stationLabel =
+            stCode && !stName.includes(String(stCode)) ? `${stName} (${String(stCode)})` : stName;
+
+          const statusText = String(
+            rec.status ||
+              rec.event ||
+              rec.delay_text ||
+              (typeof rec.delay === 'number'
+                ? rec.delay === 0
+                  ? 'On time'
+                  : `+${rec.delay} min`
+                : rec.platform
+                  ? `Platform ${String(rec.platform)}`
+                  : 'Scheduled'),
+          );
+          const timeText = String(
+            rec.actual_departure ||
+              rec.actual_arrival ||
+              rec.eta ||
+              rec.etd ||
+              rec.time ||
+              rec.std ||
+              rec.sta ||
+              '--:--',
+          );
+          events.push({station: stationLabel, status: statusText, time: timeText});
+        }
       }
+      if (events.length > 0) break;
     }
 
-    if (typeof obj.delay_minutes === 'number') {
-      delayMinutes = obj.delay_minutes;
-    } else if (typeof obj.delay === 'number') {
-      delayMinutes = obj.delay;
-    }
-    if (typeof obj.status === 'string') {
-      currentStatus = obj.status;
+    const summaryText =
+      data.current_status ||
+      data.currentStatus ||
+      data.status_message ||
+      data.message ||
+      data.position ||
+      data.title;
+
+    if (typeof summaryText === 'string' && summaryText.trim()) {
+      currentStatus = summaryText.trim();
+    } else if (typeof data.current_station === 'string' && data.current_station.trim()) {
+      currentStatus = `Currently near ${data.current_station.trim()}`;
     } else if (events.length > 0) {
       const latest = events[events.length - 1];
-      currentStatus = `${latest.status} at ${latest.station} (${latest.time})`;
+      currentStatus = `${latest.station} — ${latest.status} (${latest.time})`;
+    }
+
+    if (envelope.meta && typeof envelope.meta === 'object') {
+      const meta = envelope.meta as Record<string, unknown>;
+      if (typeof meta.updated_at === 'string') {
+        notice = `RailEngine timestamp: ${meta.updated_at}`;
+      }
     }
   }
 
@@ -400,39 +486,49 @@ function parseTrainTrackResponse(trainNumber: string, payload: unknown, now: num
     currentStatus,
     events,
     upstreamConfigured: true,
+    notice,
   };
 }
 
-async function fetchTrainFromRender(trainNumber: string): Promise<TrainStatusSnapshot> {
+async function fetchTrainFromRailEngine(trainNumber: string): Promise<TrainStatusSnapshot> {
   const now = Date.now();
-  if (!TRAINTRACK_BASE_URL) {
+  if (!RAILENGINE_API_KEY) {
     return {
       trainNumber,
       source: 'scheduled-fallback',
       fetchedAt: now,
       stale: false,
       delayMinutes: null,
-      currentStatus: 'Showing scheduled timetable. Configure TRAINTRACK_BASE_URL to enable live Render NTES tracking.',
+      currentStatus:
+        'Showing scheduled timetable. Add RAILENGINE_API_KEY in server secrets to activate live RailEngine tracking.',
       events: [],
       upstreamConfigured: false,
-      notice: 'Set TRAINTRACK_BASE_URL in server environment variables once TrainTrack is deployed on Render.com.',
+      notice:
+        'RailEngine proxy is ready and will cache responses for 5 minutes across all students once RAILENGINE_API_KEY is configured.',
     };
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 14000);
+  const timeout = setTimeout(() => controller.abort(), 12000);
 
   try {
-    const url = `${TRAINTRACK_BASE_URL}/train/${encodeURIComponent(trainNumber)}`;
+    const url = `${RAILENGINE_BASE_URL}/v1/train/${encodeURIComponent(trainNumber)}/status`;
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: {Accept: 'application/json'},
+      headers: {
+        Accept: 'application/json',
+        'x-api-key': RAILENGINE_API_KEY,
+      },
     });
+    const json = await res.json().catch(() => null);
     if (!res.ok) {
-      throw new Error(`TrainTrack HTTP ${res.status}`);
+      const errMsg =
+        json && typeof json === 'object' && 'error' in json && json.error
+          ? String((json.error as Record<string, unknown>).message || `RailEngine HTTP ${res.status}`)
+          : `RailEngine HTTP ${res.status}`;
+      throw new Error(errMsg);
     }
-    const json = await res.json();
-    const parsed = parseTrainTrackResponse(trainNumber, json, now);
+    const parsed = parseRailEngineResponse(trainNumber, json, now);
     trainCache.set(trainNumber, parsed);
     return parsed;
   } catch (err) {
@@ -442,24 +538,20 @@ async function fetchTrainFromRender(trainNumber: string): Promise<TrainStatusSna
         ...existing,
         source: 'cached',
         stale: true,
-        notice: 'Render TrainTrack service is waking up or unreachable. Showing last cached status.',
+        notice: 'RailEngine temporarily unreachable. Showing last cached status.',
       };
     }
-    const isAbort = err instanceof Error && err.name === 'AbortError';
+    const msg = err instanceof Error ? err.message : 'RailEngine upstream unavailable.';
     return {
       trainNumber,
       source: 'scheduled-fallback',
       fetchedAt: now,
       stale: true,
       delayMinutes: null,
-      currentStatus: isAbort
-        ? 'Render free instance is waking up (cold start). Showing scheduled timetable meanwhile.'
-        : 'Live TrainTrack upstream unreachable. Showing scheduled timetable.',
+      currentStatus: `Scheduled timetable active (${msg}).`,
       events: [],
       upstreamConfigured: true,
-      notice: isAbort
-        ? 'Tap Refresh again in 20 to 30 seconds after the Render container finishes booting.'
-        : 'Scheduled timings remain fully available offline.',
+      notice: 'Scheduled timings remain available offline. Tap Refresh to retry RailEngine.',
     };
   } finally {
     clearTimeout(timeout);
@@ -482,23 +574,21 @@ async function getTrainStatusCached(
     };
   }
 
-  // Coalesce concurrent requests across all 100 students into a single Render call
   let inFlight = trainInFlight.get(trainNumber);
   if (!inFlight) {
-    inFlight = fetchTrainFromRender(trainNumber).finally(() => {
+    inFlight = fetchTrainFromRailEngine(trainNumber).finally(() => {
       trainInFlight.delete(trainNumber);
     });
     trainInFlight.set(trainNumber, inFlight);
   }
 
-  // Stale-while-revalidate when cached data is still within stale window and not forced
   if (cached && !forceRefresh && now - cached.fetchedAt < TRAIN_STALE_MS) {
     return {
       ...cached,
       source: 'cached',
       stale: true,
       cacheAgeSeconds: Math.round((now - cached.fetchedAt) / 1000),
-      notice: 'Refreshing live status in background.',
+      notice: 'Refreshing live status via RailEngine in background.',
     };
   }
 
@@ -516,7 +606,7 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      trainTrackConfigured: Boolean(TRAINTRACK_BASE_URL),
+      railEngineConfigured: Boolean(RAILENGINE_API_KEY),
       cachedTrains: trainCache.size,
       weatherCached: Boolean(weatherCache),
       timestamp: Date.now(),

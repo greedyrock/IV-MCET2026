@@ -22,12 +22,12 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'North-South Rail Tour 2026',
-          short_name: 'RailTour26',
+          name: 'IV MCET 2026',
+          short_name: 'IV MCET 26',
           description:
-            '16-day college rail expedition companion across Agra, Jaisalmer, Delhi, Manali, Dharamshala, and Goa.',
-          theme_color: '#080B10',
-          background_color: '#080B10',
+            '16-day IV MCET 2026 rail expedition companion across Agra, Jaisalmer, Delhi, Manali, Dharamshala, and Goa.',
+          theme_color: '#10131A',
+          background_color: '#10131A',
           display: 'standalone',
           start_url: '/',
           scope: '/',

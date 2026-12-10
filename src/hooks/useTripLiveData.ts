@@ -97,7 +97,7 @@ export function useTripLiveData() {
             currentStatus: 'Offline — showing scheduled timetable.',
             events: [],
             upstreamConfigured: false,
-            notice: 'Reconnect to cellular data to query live Render TrainTrack running status.',
+            notice: 'Reconnect to cellular data to query live RailEngine running status.',
           },
         };
       });
