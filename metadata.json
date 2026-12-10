@@ -1,0 +1,6 @@
+{
+  "name": "North-South Rail Tour 2026",
+  "description": "Offline-ready interactive 16-day college travel companion for the Thiruvananthapuram to Himalayas and Goa rail circuit with MapLibre GL route maps, elevation-aware weather, and cached live train tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
