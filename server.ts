@@ -355,6 +355,43 @@ async function getWeatherCached(): Promise<{
   return {locations: fresh, cacheAgeSeconds: 0};
 }
 
+function formatStationObj(st: unknown): string | null {
+  if (!st) return null;
+  if (typeof st === 'string' && st.trim()) return st.trim();
+  if (typeof st === 'object') {
+    const rec = st as Record<string, unknown>;
+    const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+    const code = typeof rec.code === 'string' ? rec.code.trim() : '';
+    if (name && code && !name.includes(code)) return `${name} (${code})`;
+    return name || code || null;
+  }
+  return null;
+}
+
+function formatRunStatus(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.trim()) return 'Live status';
+  const normalized = raw.trim().toUpperCase();
+  const labels: Record<string, string> = {
+    NOT_STARTED: 'Not started yet',
+    RUNNING: 'Running',
+    IN_TRANSIT: 'In transit',
+    ON_TIME: 'Running on time',
+    DELAYED: 'Running delayed',
+    COMPLETED: 'Journey completed',
+    ARRIVED: 'Arrived at destination',
+    CANCELLED: 'Cancelled',
+    DIVERTED: 'Diverted',
+    RESCHEDULED: 'Rescheduled',
+  };
+  return (
+    labels[normalized] ||
+    normalized
+      .toLowerCase()
+      .replace(/_/g, ' ')
+      .replace(/^\w/, (c) => c.toUpperCase())
+  );
+}
+
 function parseRailEngineResponse(
   trainNumber: string,
   payload: unknown,
@@ -389,13 +426,15 @@ function parseRailEngineResponse(
         ? (envelope.data as Record<string, unknown>)
         : envelope;
 
-    // Extract delay if provided under common RailEngine fields
+    // Extract delay from RailEngine v1 schema (delayMinutes or delay.minutes)
+    const delayObj =
+      data.delay && typeof data.delay === 'object' ? (data.delay as Record<string, unknown>) : null;
     const rawDelay =
-      data.delay_minutes ??
       data.delayMinutes ??
+      delayObj?.minutes ??
+      data.delay_minutes ??
       data.delay ??
-      data.late_mins ??
-      data.current_delay;
+      data.late_mins;
     if (typeof rawDelay === 'number' && Number.isFinite(rawDelay)) {
       delayMinutes = rawDelay;
     } else if (typeof rawDelay === 'string') {
@@ -403,78 +442,119 @@ function parseRailEngineResponse(
       if (m) delayMinutes = Number.parseInt(m[0], 10);
     }
 
-    // Extract station route/events array
-    const candidateArrays = [
-      data.stations,
-      data.route,
-      data.events,
-      data.stops,
-      data.upcoming_stations,
-      data.previous_stations,
-    ];
+    // Parse RailEngine v1 structured position & station objects
+    const runStatusLabel = formatRunStatus(data.status);
+    const journeyDate = typeof data.journeyDate === 'string' ? data.journeyDate : null;
+    const prevSt = formatStationObj(data.previousStation);
+    const currSt = formatStationObj(data.currentStation);
+    const nextSt = formatStationObj(data.nextStation);
+    const destSt = formatStationObj(data.destination);
 
-    for (const arr of candidateArrays) {
-      if (!Array.isArray(arr) || arr.length === 0) continue;
-      for (const item of arr) {
-        if (item && typeof item === 'object') {
-          const rec = item as Record<string, unknown>;
-          const stName = String(
-            rec.station_name || rec.stationName || rec.station || rec.name || rec.code || 'Station',
-          );
-          const stCode = rec.station_code || rec.stationCode || rec.code;
-          const stationLabel =
-            stCode && !stName.includes(String(stCode)) ? `${stName} (${String(stCode)})` : stName;
+    const etaObj =
+      data.eta && typeof data.eta === 'object' ? (data.eta as Record<string, unknown>) : null;
+    const etaTime = etaObj?.value ? extractHHMM(etaObj.value) : null;
+    const etaSource =
+      typeof etaObj?.source === 'string' ? etaObj.source.toLowerCase() : 'eta';
 
-          const statusText = String(
-            rec.status ||
-              rec.event ||
-              rec.delay_text ||
-              (typeof rec.delay === 'number'
-                ? rec.delay === 0
-                  ? 'On time'
-                  : `+${rec.delay} min`
-                : rec.platform
-                  ? `Platform ${String(rec.platform)}`
-                  : 'Scheduled'),
-          );
-          const timeText = String(
-            rec.actual_departure ||
-              rec.actual_arrival ||
-              rec.eta ||
-              rec.etd ||
-              rec.time ||
-              rec.std ||
-              rec.sta ||
-              '--:--',
-          );
-          events.push({station: stationLabel, status: statusText, time: timeText});
+    const posObj =
+      data.position && typeof data.position === 'object'
+        ? (data.position as Record<string, unknown>)
+        : null;
+    const observedTime = posObj?.observedAt
+      ? extractHHMM(posObj.observedAt)
+      : data.observedAt
+        ? extractHHMM(data.observedAt)
+        : null;
+
+    const progressObj =
+      data.routeProgress && typeof data.routeProgress === 'object'
+        ? (data.routeProgress as Record<string, unknown>)
+        : null;
+
+    // Build structured live milestone events for the UI
+    if (prevSt) {
+      events.push({station: prevSt, status: 'Previous station passed', time: 'Passed'});
+    }
+    if (currSt) {
+      events.push({
+        station: currSt,
+        status: runStatusLabel,
+        time: observedTime ? `${observedTime} IST` : 'Current',
+      });
+    }
+    if (nextSt) {
+      events.push({
+        station: nextSt,
+        status: `Next stop (${etaSource})`,
+        time: etaTime ? `${etaTime} IST` : '--:--',
+      });
+    }
+    if (destSt && destSt !== currSt && destSt !== nextSt) {
+      events.push({
+        station: destSt,
+        status: 'Final destination',
+        time:
+          progressObj && typeof progressObj.remainingStops === 'number'
+            ? `${progressObj.remainingStops} stops left`
+            : 'Destination',
+      });
+    }
+
+    // Also support array-based station payloads if returned on other endpoints
+    if (events.length === 0) {
+      const candidateArrays = [data.stations, data.route, data.events, data.stops];
+      for (const arr of candidateArrays) {
+        if (!Array.isArray(arr) || arr.length === 0) continue;
+        for (const item of arr) {
+          if (item && typeof item === 'object') {
+            const rec = item as Record<string, unknown>;
+            const stationLabel = formatStationObj(rec) || 'Station';
+            const statusText = String(rec.status || rec.event || 'Scheduled');
+            const timeText = String(rec.eta || rec.etd || rec.time || '--:--');
+            events.push({station: stationLabel, status: statusText, time: timeText});
+          }
         }
+        if (events.length > 0) break;
       }
-      if (events.length > 0) break;
     }
 
-    const summaryText =
-      data.current_status ||
-      data.currentStatus ||
-      data.status_message ||
-      data.message ||
-      data.position ||
-      data.title;
-
-    if (typeof summaryText === 'string' && summaryText.trim()) {
-      currentStatus = summaryText.trim();
-    } else if (typeof data.current_station === 'string' && data.current_station.trim()) {
-      currentStatus = `Currently near ${data.current_station.trim()}`;
-    } else if (events.length > 0) {
-      const latest = events[events.length - 1];
-      currentStatus = `${latest.station} — ${latest.status} (${latest.time})`;
+    // Compose crisp primary status summary
+    const parts: string[] = [
+      journeyDate ? `${runStatusLabel} (${journeyDate})` : runStatusLabel,
+    ];
+    if (currSt) parts.push(`At ${currSt}`);
+    if (nextSt) {
+      parts.push(etaTime ? `Next: ${nextSt} (${etaTime} IST)` : `Next: ${nextSt}`);
     }
+    if (typeof data.speedKmph === 'number' && data.speedKmph > 0) {
+      parts.push(`${Math.round(data.speedKmph)} km/h`);
+    }
+    currentStatus = parts.join(' · ');
 
-    if (envelope.meta && typeof envelope.meta === 'object') {
-      const meta = envelope.meta as Record<string, unknown>;
-      if (typeof meta.updated_at === 'string') {
-        notice = `RailEngine timestamp: ${meta.updated_at}`;
-      }
+    // Compose freshness & route progress notice
+    const noticeParts: string[] = [];
+    const freshness =
+      data.freshness && typeof data.freshness === 'object'
+        ? (data.freshness as Record<string, unknown>)
+        : null;
+    if (typeof freshness?.provider === 'string') {
+      noticeParts.push(`Provider: ${freshness.provider}`);
+    }
+    if (
+      progressObj &&
+      typeof progressObj.completedStops === 'number' &&
+      typeof progressObj.totalStops === 'number'
+    ) {
+      const pct = typeof progressObj.percent === 'number' ? ` (${progressObj.percent}%)` : '';
+      noticeParts.push(
+        `Route progress: ${progressObj.completedStops}/${progressObj.totalStops} stops${pct}`,
+      );
+    }
+    if (Array.isArray(data.exceptions) && data.exceptions.length > 0) {
+      noticeParts.push(`Alerts: ${data.exceptions.map((e) => String(e)).join(', ')}`);
+    }
+    if (noticeParts.length > 0) {
+      notice = noticeParts.join(' · ');
     }
   }
 
