@@ -1,11 +1,14 @@
 import {
   Compass,
+  Crosshair,
   ExternalLink,
   EyeOff,
   Hotel,
   Layers,
   MapPin,
   Navigation,
+  Radio,
+  RefreshCw,
   Route,
   TrainFront,
   X,
@@ -13,8 +16,8 @@ import {
 import * as maplibregl from 'maplibre-gl';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {HOTELS, ROAD_SEGMENTS, TRAIN_LEGS, TRIP_DAYS} from '../data/tripData';
-import type {WeatherLocationId, WeatherSnapshot} from '../types/trip';
-import {describeWeatherCode} from '../utils/tripUtils';
+import type {TrainStatusSnapshot, WeatherLocationId, WeatherSnapshot} from '../types/trip';
+import {describeWeatherCode, formatRelativeAge} from '../utils/tripUtils';
 import {M3Button} from './M3Button';
 
 maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs');
@@ -27,6 +30,8 @@ export type SelectedTripTarget =
 
 interface RouteMapViewProps {
   isDark: boolean;
+  isTrainJourney: boolean;
+  activeTrainNumber: string | null;
   currentTrainNumber: string;
   routeMode: RouteDisplayMode;
   onRouteModeChange: (mode: RouteDisplayMode) => void;
@@ -35,6 +40,9 @@ interface RouteMapViewProps {
   focusCoords: [number, number] | null;
   focusLabel: string | null;
   weatherByLocation: Record<WeatherLocationId, WeatherSnapshot>;
+  trainStatusMap: Record<string, TrainStatusSnapshot>;
+  loadingTrainMap: Record<string, boolean>;
+  onFetchTrainStatus: (trainNumber: string, force?: boolean) => void | Promise<void>;
   onOpenTrain: (trainNumber: string) => void;
   onOpenHotel: (hotelId: string) => void;
 }
@@ -42,7 +50,7 @@ interface RouteMapViewProps {
 type BasemapVariant = 'default' | 'alt';
 
 interface SelectedPin {
-  kind: 'station' | 'hotel';
+  kind: 'station' | 'hotel' | 'live-train';
   id: string;
   title: string;
   subtitle: string;
@@ -52,6 +60,7 @@ interface SelectedPin {
   hotelId?: string;
   mapsUrl?: string;
   weatherLocationId?: WeatherLocationId;
+  metaBadge?: string;
 }
 
 interface StationPoint {
@@ -83,6 +92,8 @@ const ROUTE_MODES: {id: RouteDisplayMode; label: string}[] = [
 
 export function RouteMapView({
   isDark,
+  isTrainJourney,
+  activeTrainNumber,
   currentTrainNumber,
   routeMode,
   onRouteModeChange,
@@ -91,18 +102,63 @@ export function RouteMapView({
   focusCoords,
   focusLabel,
   weatherByLocation,
+  trainStatusMap,
+  loadingTrainMap,
+  onFetchTrainStatus,
   onOpenTrain,
   onOpenHotel,
 }: RouteMapViewProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const liveMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const lastAutoFetchedTrainRef = useRef<string | null>(null);
 
   const [basemapVariant, setBasemapVariant] = useState<BasemapVariant>('default');
   const [showStations, setShowStations] = useState(true);
   const [showHotels, setShowHotels] = useState(true);
+  const [manualLiveTrack, setManualLiveTrack] = useState(false);
   const [selectedPin, setSelectedPin] = useState<SelectedPin | null>(null);
   const [mapReady, setMapReady] = useState(false);
+
+  // Live train tracking activates automatically during scheduled train journeys,
+  // or when the user enables live train tracking manually on the map.
+  const liveTrackingActive = isTrainJourney || manualLiveTrack;
+  const trackedTrainNumber =
+    isTrainJourney && activeTrainNumber
+      ? activeTrainNumber
+      : routeMode === 'selected-trip' && selectedTarget.kind === 'train'
+        ? selectedTarget.trainNumber
+        : currentTrainNumber;
+
+  const trackedLeg = useMemo(
+    () => TRAIN_LEGS.find((t) => t.trainNumber === trackedTrainNumber) || TRAIN_LEGS[0],
+    [trackedTrainNumber],
+  );
+  const trackedStatus = trainStatusMap[trackedTrainNumber];
+  const trackedLoading = Boolean(loadingTrainMap[trackedTrainNumber]);
+  const liveLocation = liveTrackingActive ? trackedStatus?.liveLocation ?? null : null;
+
+  // Auto-fetch & poll live train location every 60s when live tracking is active
+  useEffect(() => {
+    if (!liveTrackingActive) {
+      lastAutoFetchedTrainRef.current = null;
+      return;
+    }
+
+    if (lastAutoFetchedTrainRef.current !== trackedTrainNumber) {
+      lastAutoFetchedTrainRef.current = trackedTrainNumber;
+      void onFetchTrainStatus(trackedTrainNumber, false);
+    }
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void onFetchTrainStatus(trackedTrainNumber, false);
+      }
+    }, 60_000);
+
+    return () => window.clearInterval(timer);
+  }, [liveTrackingActive, trackedTrainNumber, onFetchTrainStatus]);
 
   // Sync OpenFreeMap vector basemap style cleanly with Light/Dark M3 theme
   const basemapStyleName = isDark
@@ -340,6 +396,8 @@ export function RouteMapView({
     mapRef.current = map;
 
     return () => {
+      liveMarkerRef.current?.remove();
+      liveMarkerRef.current = null;
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       map.remove();
@@ -459,6 +517,79 @@ export function RouteMapView({
     }
   }, [showStations, showHotels, activeRouteSpec.railNumbers, mapReady, uniqueStations]);
 
+  // Render Live Train Location Beacon on MapLibre whenever real GPS or station coords exist
+  useEffect(() => {
+    const map = mapRef.current;
+    liveMarkerRef.current?.remove();
+    liveMarkerRef.current = null;
+
+    if (!map || !mapReady || !liveTrackingActive || !liveLocation) return;
+
+    const coords: [number, number] = [liveLocation.longitude, liveLocation.latitude];
+    const wrapper = document.createElement('button');
+    wrapper.type = 'button';
+    wrapper.ariaLabel = `Live position of train ${trackedTrainNumber} ${trackedLeg.name}`;
+    wrapper.className = 'relative flex items-center justify-center cursor-pointer group focus:outline-none';
+
+    const pulseRing = document.createElement('span');
+    pulseRing.className =
+      'm3-live-train-pulse absolute w-10 h-10 rounded-full bg-[var(--md-tertiary)] pointer-events-none';
+    wrapper.appendChild(pulseRing);
+
+    const badge = document.createElement('span');
+    badge.className =
+      'relative z-10 px-3 py-1.5 rounded-full bg-[var(--md-tertiary)] text-[var(--md-on-tertiary)] border-2 border-[var(--md-surface)] font-mono-tabular text-[11px] font-bold shadow-lg flex items-center gap-1.5 whitespace-nowrap group-hover:scale-105 transition-transform';
+
+    const dot = document.createElement('span');
+    dot.className = 'w-2 h-2 rounded-full bg-current shrink-0';
+    badge.appendChild(dot);
+
+    const text = document.createElement('span');
+    const speedPart =
+      trackedStatus?.speedKmph && trackedStatus.speedKmph > 0
+        ? ` · ${Math.round(trackedStatus.speedKmph)} km/h`
+        : '';
+    const stPart = liveLocation.stationCode ? ` · ${liveLocation.stationCode}` : '';
+    text.textContent = `${trackedTrainNumber}${speedPart || stPart}`;
+    badge.appendChild(text);
+
+    wrapper.appendChild(badge);
+
+    wrapper.addEventListener('click', () => {
+      const precisionLabel =
+        liveLocation.precision === 'gps'
+          ? 'Live GPS Coordinates'
+          : `Last Reported Station (${liveLocation.stationCode || 'Station'})`;
+      const freshnessLabel = trackedStatus?.freshness?.state
+        ? `${trackedStatus.freshness.state}${trackedStatus.confidence ? ` · ${trackedStatus.confidence} confidence` : ''}`
+        : undefined;
+      setSelectedPin({
+        kind: 'live-train',
+        id: `live-${trackedTrainNumber}`,
+        title: `Train ${trackedTrainNumber} · ${trackedStatus?.trainName || trackedLeg.name}`,
+        subtitle: precisionLabel,
+        detail: trackedStatus?.currentStatus || 'Live status retrieved from RailEngine.',
+        coords,
+        trainNumber: trackedTrainNumber,
+        metaBadge: freshnessLabel,
+        mapsUrl: `https://www.google.com/maps/search/?api=1&query=${liveLocation.latitude},${liveLocation.longitude}`,
+      });
+      map.flyTo({center: coords, zoom: 8.6, duration: 850});
+    });
+
+    const marker = new maplibregl.Marker({element: wrapper, anchor: 'center'})
+      .setLngLat(coords)
+      .addTo(map);
+    liveMarkerRef.current = marker;
+
+    return () => {
+      marker.remove();
+      if (liveMarkerRef.current === marker) {
+        liveMarkerRef.current = null;
+      }
+    };
+  }, [mapReady, liveTrackingActive, liveLocation, trackedTrainNumber, trackedLeg.name, trackedStatus]);
+
   // Fit bounds automatically when focusing a specific route or external coords
   const fitCoordsList = useCallback((coordsList: [number, number][]) => {
     const map = mapRef.current;
@@ -496,6 +627,15 @@ export function RouteMapView({
       map.flyTo({center: focusCoords, zoom: 8.5, duration: 850});
     }
   }, [routeMode, activeRouteSpec, focusCoords, mapReady, fitCoordsList]);
+
+  const handleCenterOnLiveTrain = () => {
+    if (!liveLocation || !mapRef.current) return;
+    mapRef.current.flyTo({
+      center: [liveLocation.longitude, liveLocation.latitude],
+      zoom: 8.8,
+      duration: 850,
+    });
+  };
 
   const handleSelectTrainInInspector = (trainNumber: string) => {
     const leg = TRAIN_LEGS.find((t) => t.trainNumber === trainNumber);
@@ -554,6 +694,105 @@ export function RouteMapView({
 
   return (
     <div className="space-y-5">
+      {/* Live Train Location Tracking Banner (auto-active during train journeys, or manually enabled) */}
+      {liveTrackingActive && (
+        <section
+          aria-label="Live train location tracker"
+          className="rounded-[28px] bg-[var(--md-tertiary-container)] text-[var(--md-on-tertiary-container)] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        >
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+              <Radio className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {isTrainJourney
+                  ? `Active Train Journey · Live Tracking (${trackedTrainNumber})`
+                  : `Live Train Location Preview (${trackedTrainNumber})`}
+              </span>
+              {trackedStatus?.freshness?.state && (
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--md-surface)] text-[var(--md-on-surface)] font-mono-tabular text-[11px] font-bold">
+                  {trackedStatus.freshness.state}
+                </span>
+              )}
+              {trackedStatus?.confidence && (
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] font-mono-tabular text-[11px]">
+                  {trackedStatus.confidence} confidence
+                </span>
+              )}
+              {trackedStatus?.envelopeStatus === 'STALE_DATA' && (
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--md-amber-container)] text-[var(--md-on-amber-container)] font-mono-tabular text-[11px] font-semibold">
+                  STALE DATA
+                </span>
+              )}
+            </div>
+
+            <p className="text-sm font-medium leading-snug">
+              {trackedLoading && !trackedStatus
+                ? `Fetching live RailEngine position for train ${trackedTrainNumber}...`
+                : trackedStatus?.currentStatus ||
+                  `Checking live position for ${trackedTrainNumber} ${trackedLeg.name}...`}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs opacity-90 font-mono-tabular">
+              {liveLocation ? (
+                <span>
+                  {liveLocation.precision === 'gps'
+                    ? `GPS ${liveLocation.latitude.toFixed(4)}, ${liveLocation.longitude.toFixed(4)}`
+                    : `Pinned at ${liveLocation.stationName || liveLocation.stationCode} (${liveLocation.stationCode})`}
+                </span>
+              ) : (
+                <span>
+                  {trackedLoading
+                    ? 'Resolving coordinates...'
+                    : 'Live GPS/station coordinates unavailable for this run'}
+                </span>
+              )}
+              {trackedStatus?.delayMinutes !== null &&
+                trackedStatus?.delayMinutes !== undefined && (
+                  <span>
+                    {trackedStatus.delayMinutes === 0
+                      ? 'On time'
+                      : `+${trackedStatus.delayMinutes}m delay`}
+                  </span>
+                )}
+              {trackedStatus?.fetchedAt && (
+                <span>{formatRelativeAge(trackedStatus.fetchedAt)}</span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {liveLocation && (
+              <M3Button variant="filled" compact onClick={handleCenterOnLiveTrain}>
+                <Crosshair className="w-4 h-4" aria-hidden="true" />
+                <span>Center on Train</span>
+              </M3Button>
+            )}
+            <M3Button
+              variant="tonal"
+              compact
+              disabled={trackedLoading}
+              onClick={() => void onFetchTrainStatus(trackedTrainNumber, true)}
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${trackedLoading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{trackedLoading ? 'Updating...' : 'Refresh'}</span>
+            </M3Button>
+            {!isTrainJourney && (
+              <button
+                type="button"
+                onClick={() => setManualLiveTrack(false)}
+                aria-label="Hide live train preview"
+                className="min-h-[40px] px-3 rounded-full bg-[var(--md-surface)]/80 text-[var(--md-on-surface)] text-xs font-semibold hover:bg-[var(--md-surface)] cursor-pointer"
+              >
+                Hide
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Solid M3 Route Line Control Bar */}
       <section className="rounded-[28px] bg-[var(--md-surface-container)] p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -566,7 +805,7 @@ export function RouteMapView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* 4-Way M3 Segmented Pill Bar */}
           <div
             role="radiogroup"
@@ -600,6 +839,18 @@ export function RouteMapView({
               );
             })}
           </div>
+
+          {!liveTrackingActive && (
+            <M3Button
+              variant="tonal"
+              compact
+              onClick={() => setManualLiveTrack(true)}
+              title="Live train tracking turns on automatically during scheduled train journeys; tap to preview now"
+            >
+              <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Track Live Train</span>
+            </M3Button>
+          )}
         </div>
       </section>
 
@@ -685,6 +936,12 @@ export function RouteMapView({
                     {selectedPin.detail}
                   </p>
 
+                  {selectedPin.metaBadge && (
+                    <div className="text-xs font-mono-tabular text-[var(--md-on-tertiary-container)] bg-[var(--md-tertiary-container)] rounded-full px-3 py-1 inline-flex items-center gap-2">
+                      {selectedPin.metaBadge}
+                    </div>
+                  )}
+
                   {pinWeather && (
                     <div className="text-xs font-mono-tabular text-[var(--md-on-surface)] bg-[var(--md-surface-container-high)] rounded-full px-3 py-1.5 inline-flex items-center gap-2">
                       <span>{Math.round(pinWeather.currentTempC)}°C</span>
@@ -699,8 +956,8 @@ export function RouteMapView({
                     {selectedPin.trainNumber && (
                       <M3Button
                         variant="tonal"
+                        compact
                         onClick={() => onOpenTrain(selectedPin.trainNumber!)}
-                        className="min-h-[38px] px-3.5 text-xs"
                       >
                         <TrainFront className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Track {selectedPin.trainNumber}</span>
@@ -709,8 +966,8 @@ export function RouteMapView({
                     {selectedPin.hotelId && (
                       <M3Button
                         variant="tonal"
+                        compact
                         onClick={() => onOpenHotel(selectedPin.hotelId!)}
-                        className="min-h-[38px] px-3.5 text-xs"
                       >
                         <Hotel className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Stay Details</span>
@@ -721,7 +978,7 @@ export function RouteMapView({
                         href={selectedPin.mapsUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="min-h-[38px] px-3.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-semibold hover:bg-[var(--md-surface-container-highest)] inline-flex items-center gap-1.5 transition-colors"
+                        className="min-h-[40px] px-3.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-semibold hover:bg-[var(--md-surface-container-highest)] inline-flex items-center gap-1.5 transition-colors"
                       >
                         <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Google Maps</span>
@@ -750,8 +1007,8 @@ export function RouteMapView({
                 Select Trip Leg or Day
               </h2>
               <p className="text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
-                Pick any train leg or itinerary day below to isolate its route line on the map, or
-                switch to Current Train or Hide Routes above.
+                Pick any train leg or itinerary day to isolate its route line. Live train tracking
+                activates automatically whenever the trip clock is inside a scheduled train journey.
               </p>
             </div>
 
@@ -760,7 +1017,7 @@ export function RouteMapView({
               <div className="flex items-center justify-between text-xs font-semibold text-[var(--md-on-surface-variant)]">
                 <span>6 Indian Railways Legs</span>
                 <span className="font-mono-tabular text-[var(--md-primary)]">
-                  Current: {currentTrainNumber}
+                  {isTrainJourney ? `Live: ${trackedTrainNumber}` : `Next: ${currentTrainNumber}`}
                 </span>
               </div>
               <div className="space-y-1.5">
@@ -803,7 +1060,7 @@ export function RouteMapView({
                       </div>
                       {isCurrent && (
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] shrink-0">
-                          Now
+                          {isTrainJourney ? 'Live' : 'Next'}
                         </span>
                       )}
                     </button>
@@ -852,8 +1109,12 @@ export function RouteMapView({
                 <span className="w-4 h-0.5 border-t-2 border-dashed border-[var(--md-secondary)]" />
                 Bus
               </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[var(--md-tertiary)]" />
+                Live Train
+              </span>
             </div>
-            <span>MapLibre GL · OpenFreeMap</span>
+            <span>RailEngine · MapLibre</span>
           </div>
         </aside>
       </div>

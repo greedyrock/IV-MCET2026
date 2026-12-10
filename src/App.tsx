@@ -66,11 +66,20 @@ export default function App() {
 
   const currentDay = TRIP_DAYS[selectedDayIndex] || TRIP_DAYS[0];
 
-  // Determine active/current train based on live or simulated trip clock
-  const currentTrainNumber = useMemo(() => {
-    const moment = computeLiveTripMoment(simulatedTimestamp ?? Date.now());
-    return moment.nextTrain?.trainNumber ?? TRAIN_LEGS[0].trainNumber;
-  }, [simulatedTimestamp]);
+  // Determine active trip moment & live train journey state (updates every minute when not simulated)
+  const [clockTick, setClockTick] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setClockTick(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const tripMoment = useMemo(
+    () => computeLiveTripMoment(simulatedTimestamp ?? clockTick),
+    [simulatedTimestamp, clockTick],
+  );
+  const currentTrainNumber = tripMoment.nextTrain?.trainNumber ?? TRAIN_LEGS[0].trainNumber;
+  const isTrainJourney = tripMoment.isTrainJourney;
+  const activeTrainNumber = tripMoment.activeTrain?.trainNumber ?? null;
 
   const handleSelectDay = useCallback((nextIndex: number) => {
     setSelectedDayIndex((prev) => {
@@ -310,6 +319,8 @@ export default function App() {
               {activeTab === 'map' && (
                 <RouteMapView
                   isDark={isDark}
+                  isTrainJourney={isTrainJourney}
+                  activeTrainNumber={activeTrainNumber}
                   currentTrainNumber={currentTrainNumber}
                   routeMode={mapRouteMode}
                   onRouteModeChange={setMapRouteMode}
@@ -318,6 +329,9 @@ export default function App() {
                   focusCoords={mapFocus?.coords ?? null}
                   focusLabel={mapFocus?.label ?? null}
                   weatherByLocation={weatherByLocation}
+                  trainStatusMap={trainStatusMap}
+                  loadingTrainMap={loadingTrainMap}
+                  onFetchTrainStatus={fetchTrainStatus}
                   onOpenTrain={handleOpenTrain}
                   onOpenHotel={handleOpenHotel}
                 />

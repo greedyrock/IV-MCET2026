@@ -267,41 +267,100 @@ export function TrainsView({
             )}
 
             {/* Cached RailEngine Live Status Card */}
-            <div className="rounded-[20px] p-4 sm:p-5 bg-[var(--md-surface-container-high)] space-y-3">
+            <div className="rounded-[20px] p-4 sm:p-5 bg-[var(--md-surface-container-high)] space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 font-semibold text-[var(--md-on-surface)]">
+                <div className="flex flex-wrap items-center gap-2 font-semibold text-[var(--md-on-surface)]">
                   <TrainFront className="w-4 h-4 text-[var(--md-primary)]" aria-hidden="true" />
                   <span>
-                    {status?.source === 'live'
-                      ? 'Live RailEngine Status'
-                      : status?.source === 'cached'
-                        ? 'Shared Cache Status (RailEngine)'
-                        : 'Scheduled Timetable Fallback'}
+                    {status?.envelopeStatus === 'STALE_DATA'
+                      ? 'RailEngine Status (Older Observation)'
+                      : status?.source === 'live'
+                        ? 'Live RailEngine Status'
+                        : status?.source === 'cached'
+                          ? 'Shared Cache Status (RailEngine)'
+                          : 'Scheduled Timetable Fallback'}
                   </span>
+                  {status?.freshness?.state && (
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-mono-tabular text-[10px] font-bold">
+                      {status.freshness.state}
+                    </span>
+                  )}
+                  {status?.confidence && (
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--md-surface-container)] text-[var(--md-on-surface-variant)] font-mono-tabular text-[10px] font-semibold">
+                      {status.confidence}
+                    </span>
+                  )}
                 </div>
                 <span className="font-mono-tabular text-[var(--md-on-surface-variant)]">
                   {status ? formatRelativeAge(status.fetchedAt) : 'Loading...'}
                 </span>
               </div>
 
-              <p className="text-sm text-[var(--md-on-surface)] leading-relaxed">
+              <p className="text-sm font-medium text-[var(--md-on-surface)] leading-relaxed">
                 {status?.currentStatus ||
                   'Checking shared server cache for live RailEngine running status...'}
               </p>
 
-              {status?.delayMinutes !== null && status?.delayMinutes !== undefined && (
-                <div
-                  className="text-xs font-mono-tabular font-bold"
-                  style={{
-                    color:
-                      status.delayMinutes > 15 ? 'var(--md-error)' : 'var(--md-ontime)',
-                  }}
-                >
-                  {status.delayMinutes === 0
-                    ? 'Running on time'
-                    : `Estimated delay: +${status.delayMinutes} minutes`}
-                </div>
-              )}
+              {/* Delay, Speed & Live Position Metrics */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-mono-tabular">
+                {status?.delayMinutes !== null && status?.delayMinutes !== undefined && (
+                  <span
+                    className="font-bold"
+                    style={{
+                      color:
+                        status.delayMinutes > 15 ? 'var(--md-error)' : 'var(--md-ontime)',
+                    }}
+                  >
+                    {status.delayMinutes === 0
+                      ? 'Running on time'
+                      : `Delay: +${status.delayMinutes} min`}
+                  </span>
+                )}
+                {status?.speedKmph !== null &&
+                  status?.speedKmph !== undefined &&
+                  status.speedKmph > 0 && (
+                    <span className="text-[var(--md-on-surface)] font-semibold">
+                      Speed: {Math.round(status.speedKmph)} km/h
+                    </span>
+                  )}
+                {status?.liveLocation ? (
+                  <span className="text-[var(--md-primary)] font-semibold">
+                    {status.liveLocation.precision === 'gps'
+                      ? `GPS: ${status.liveLocation.latitude.toFixed(4)}, ${status.liveLocation.longitude.toFixed(4)}`
+                      : `Last station: ${status.liveLocation.stationCode}`}
+                  </span>
+                ) : (
+                  status &&
+                  status.envelopeStatus !== 'ERROR' && (
+                    <span className="text-[var(--md-on-surface-variant)]">
+                      GPS position not yet reported
+                    </span>
+                  )
+                )}
+              </div>
+
+              {/* Route Progress Bar when RailEngine reports stop sequence */}
+              {status?.routeProgress &&
+                status.routeProgress.totalStops !== null &&
+                status.routeProgress.completedStops !== null && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-mono-tabular text-[var(--md-on-surface-variant)]">
+                      <span>
+                        Stops: {status.routeProgress.completedStops} /{' '}
+                        {status.routeProgress.totalStops}
+                      </span>
+                      <span>{status.routeProgress.percent ?? 0}%</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[var(--md-surface-container)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[var(--md-primary)] transition-[width] duration-300"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, status.routeProgress.percent ?? 0))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
 
               {status?.notice && (
                 <p className="text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
@@ -312,7 +371,7 @@ export function TrainsView({
               {status && status.events.length > 0 && (
                 <div className="pt-3 border-t border-[var(--md-outline-variant)]/50 space-y-2">
                   <div className="text-xs font-semibold text-[var(--md-on-surface-variant)]">
-                    Recent RailEngine Updates
+                    Live RailEngine Milestones
                   </div>
                   <ul className="divide-y divide-[var(--md-outline-variant)]/40 text-xs">
                     {status.events.slice(-6).map((ev, i) => (

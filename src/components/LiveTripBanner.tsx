@@ -15,7 +15,8 @@ interface LiveTripBannerProps {
 
 const PREVIEW_PRESETS = [
   {label: 'Dec 16 · 05:20 TVC', iso: '2026-12-16T05:20:00+05:30'},
-  {label: 'Dec 16 · 10:15 ERS Layover', iso: '2026-12-16T10:15:00+05:30'},
+  {label: 'Dec 16 · 07:30 Onboard 12076', iso: '2026-12-16T07:30:00+05:30'},
+  {label: 'Dec 17 · 10:00 Onboard 12617', iso: '2026-12-17T10:00:00+05:30'},
   {label: 'Dec 20 · 00:50 Jodhpur', iso: '2026-12-20T00:50:00+05:30'},
   {label: 'Dec 25 · 10:30 Triund', iso: '2026-12-25T10:30:00+05:30'},
   {label: 'Dec 29 · 15:00 Goa', iso: '2026-12-29T15:00:00+05:30'},
@@ -101,6 +102,13 @@ export function LiveTripBanner({
               <M3Button variant="hero-filled" onClick={onOpenMap}>
                 <Compass className="w-4 h-4" aria-hidden="true" />
                 <span>View on Map</span>
+              </M3Button>
+            )}
+
+            {moment.isTrainJourney && (
+              <M3Button variant="hero-tonal" onClick={onOpenMap}>
+                <Compass className="w-4 h-4" aria-hidden="true" />
+                <span>Live Map</span>
               </M3Button>
             )}
 

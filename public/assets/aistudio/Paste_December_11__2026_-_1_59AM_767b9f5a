@@ -1,0 +1,1337 @@
+# Railway Engine — complete API reference
+
+This document is self-contained context for an AI model or developer integrating Railway Engine. Use only contracts documented here. Do not invent endpoint paths, parameter names, enum values or response fields. Railway data is live; the values in the sample responses below are examples, not constants.
+
+## Product and official sources
+
+- Product: Railway Engine — Free Indian Railways live tracking API
+- Description: Free, independent REST API for Indian Railways live train status, schedule, route, station live board, coach composition, fare enquiry, platform numbers, PNR status and train/station search — with honest freshness and confidence metadata on every response.
+- Base URL: `https://railway-engine.apkscope.workers.dev`
+- Documentation: [https://railengine.vercel.app/docs](https://railengine.vercel.app/docs)
+- Dashboard and API keys: [https://railengine.vercel.app/dashboard](https://railengine.vercel.app/dashboard)
+- Pricing: [https://railengine.vercel.app/pricing](https://railengine.vercel.app/pricing)
+- Contact: [https://railengine.vercel.app/contact](https://railengine.vercel.app/contact)
+
+## Authentication
+
+- Every endpoint is a plain HTTP GET.
+- Required header on every request: `x-api-key: YOUR_KEY`.
+- Keys are free and issued in the dashboard after Google sign-in.
+- Keep the key server-side. Never hard-code, log, commit or ship a key in browser code.
+- Rate limit: 60 requests per minute per key. Exceeding it returns HTTP 429 with error code `RATE_LIMITED`.
+
+## Response envelope
+
+Every response — success or failure — has the same four fields:
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {},
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8QE",
+    "generatedAt": "2026-10-07T17:52:19Z",
+    "cached": false
+  }
+}
+```
+
+- `status`: `SUCCESS` for fresh data, or `STALE_DATA` when only an older observation exists. `STALE_DATA` is still HTTP 200 with real data — honest, not fabricated.
+- `data`: the payload on success, `null` on error.
+- `error`: `null` on success, otherwise `{ code, message }`.
+- `meta`: `requestId`, `generatedAt`, and optionally `source` and `cached`.
+
+Error example:
+
+```json
+{
+  "status": "NOT_FOUND",
+  "data": null,
+  "error": {
+    "code": "TRAIN_NOT_FOUND",
+    "message": "No data for train 99999 on 2026-10-07."
+  },
+  "meta": {
+    "requestId": "req_01J8Z3K8QD",
+    "generatedAt": "2026-10-07T17:52:19Z"
+  }
+}
+```
+
+Never read `data` before checking `status`.
+
+## Freshness and confidence (live status)
+
+- `freshness.state`: `LIVE`, `RECENT` or `STALE`, with `observedAt`, `updatedAt` and `ageSeconds`.
+- `confidence`: `HIGH`, `MEDIUM` or `LOW` per response.
+- `position`, `eta` and actual stop times can be `null` when no observation exists. Report the gap; never substitute a guess.
+
+## HTTP status codes
+
+| HTTP | Envelope status / error code | Meaning | Integration action |
+|---|---|---|---|
+| 200 | `SUCCESS` | Fresh enough data | Read `data`. |
+| 200 | `STALE_DATA` | Only an older observation exists | Use `data` and honour `freshness`. |
+| 400 | `INVALID_REQUEST` | Bad train number, date or query | Fix the input; do not retry unchanged. |
+| 401 | — | Missing or invalid `x-api-key` | Verify the server-side key. |
+| 404 | `NOT_FOUND` / `TRAIN_NOT_FOUND` | No such train, station or match | Treat as unavailable; verify identifiers. |
+| 429 | `RATE_LIMITED` | More than 60 requests per minute | Stop retries and back off. |
+| 500 | — | Internal error | Retry later with backoff. |
+| 503 | `PROVIDER_UNAVAILABLE` | Upstream data source unavailable | Retry later with backoff. |
+
+## Input rules
+
+- Train number: 5 digits, e.g. `12919`.
+- Dates: `YYYY-MM-DD`. Omit `date` to use the service's current date.
+- Station codes: uppercase, e.g. `NDLS`, `HWH`, `BCT`.
+- Search queries (`q`): required, matched against number or name; `limit` caps the result count.
+
+## Endpoint contracts (15 total)
+
+### 1. Live Train Status
+
+- ID: `live-status`
+- Purpose: Live running status for one train on one journey date: running state, current/previous/next station, GPS position with its observed time, speed, delay, ETA, route progress and exceptions. Every response carries honest freshness (LIVE, RECENT or STALE) and a confidence level (HIGH, MEDIUM or LOW) instead of guessed data.
+- Contract: `GET /v1/train/:number/status`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/train/12919/status`
+- Docs: [https://railengine.vercel.app/docs/live-status](https://railengine.vercel.app/docs/live-status)
+- Notes: Errors: 400 INVALID_REQUEST (bad train number or date), 404 TRAIN_NOT_FOUND, 429 RATE_LIMITED, 503 PROVIDER_UNAVAILABLE. When only an older observation exists the API returns HTTP 200 with status STALE_DATA and the data it actually has — treat STALE_DATA as real but ageing data, not as an error. Example values are illustrative; live values vary.
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `number` | `string` | path | Yes | Path param — 5-digit train number, e.g. 12919. |
+| `date` | `string` | query | No | Query param — journey date in YYYY-MM-DD. Omit for today. Allowed: yesterday to +7 days (status), yesterday to +90 days (schedule/route). |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/train/12919/status",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error, meta } = await res.json();
+
+if (status === "SUCCESS" || status === "STALE_DATA") {
+  console.log(data.status, data.currentStation, data.freshness.state, data.confidence);
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/train/12919/status"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "trainNumber": "12919",
+    "trainName": "SWARN JAYANTI EXP",
+    "journeyDate": "2026-10-07",
+    "status": "RUNNING",
+    "origin": { "code": "VGLB", "name": "VIRANGANA LAKSHMIBAI JN" },
+    "destination": { "code": "DLI", "name": "DELHI JN" },
+    "currentStation": { "code": "GWL", "name": "GWALIOR JN" },
+    "previousStation": { "code": "JHS", "name": "JHANSI JN" },
+    "nextStation": { "code": "AGC", "name": "AGRA CANTT" },
+    "position": {
+      "source": "provider",
+      "latitude": 26.2144,
+      "longitude": 78.1844,
+      "observedAt": "2026-10-07T17:52:00Z"
+    },
+    "speedKmph": 74,
+    "delay": { "minutes": 14, "source": "provider", "reference": "schedule" },
+    "eta": {
+      "source": "provider",
+      "stationCode": "AGC",
+      "value": "2026-10-07T19:10:00Z",
+      "basis": "position"
+    },
+    "routeProgress": {
+      "completedStops": 3,
+      "remainingStops": 7,
+      "totalStops": 10,
+      "previousStop": "JHS",
+      "nextStop": "AGC",
+      "percent": 30,
+      "basis": "stops"
+    },
+    "exceptions": [],
+    "freshness": {
+      "observedAt": "2026-10-07T17:52:00Z",
+      "updatedAt": "2026-10-07T17:52:18Z",
+      "ageSeconds": 18,
+      "state": "LIVE"
+    },
+    "source": "provider",
+    "confidence": "HIGH"
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8Q2",
+    "generatedAt": "2026-10-07T17:52:19Z",
+    "cached": false
+  }
+}
+```
+
+### 2. Train Schedule
+
+- ID: `schedule`
+- Purpose: Scheduled journey information for a train on a given date: origin, destination, departure and arrival times, travel time, travel classes and running days. This is timetable data, not live movement — pair it with Live Train Status for position and delay.
+- Contract: `GET /v1/train/:number/schedule`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/train/12919/schedule`
+- Docs: [https://railengine.vercel.app/docs/schedule](https://railengine.vercel.app/docs/schedule)
+- Notes: Errors: 400 INVALID_REQUEST, 404 TRAIN_NOT_FOUND, 429 RATE_LIMITED, 503 PROVIDER_UNAVAILABLE. Schedule responses are timetable data for the requested date and are safe to cache briefly. Field set is trimmed in this example — read the live response for the full list.
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `number` | `string` | path | Yes | Path param — 5-digit train number, e.g. 12919. |
+| `date` | `string` | query | No | Query param — journey date in YYYY-MM-DD. Omit for today. Allowed: yesterday to +7 days (status), yesterday to +90 days (schedule/route). |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/train/12919/schedule",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS") {
+  console.log(data.trainName, data.origin.code, "→", data.destination.code);
+  console.log(data.departureTime, "→", data.arrivalTime, data.travelTime);
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/train/12919/schedule"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "trainNumber": "12919",
+    "trainName": "SWARN JAYANTI EXP",
+    "journeyDate": "2026-10-07",
+    "origin": { "code": "VGLB", "name": "VIRANGANA LAKSHMIBAI JN" },
+    "destination": { "code": "DLI", "name": "DELHI JN" },
+    "departureTime": "15:55",
+    "arrivalTime": "06:30",
+    "travelTime": "14:35",
+    "classes": ["1A", "2A", "3A", "SL"],
+    "runningDays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8Q4",
+    "generatedAt": "2026-10-07T17:52:19Z",
+    "cached": true
+  }
+}
+```
+
+### 3. Train Route
+
+- ID: `route`
+- Purpose: Station-by-station route for a train on a given date: every stop with scheduled and actual arrival/departure times, halt flag, journey day, platform, cumulative distance and coordinates.
+- Contract: `GET /v1/train/:number/route`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/train/12919/route`
+- Docs: [https://railengine.vercel.app/docs/route](https://railengine.vercel.app/docs/route)
+- Notes: Errors: 400 INVALID_REQUEST, 404 TRAIN_NOT_FOUND, 429 RATE_LIMITED, 503 PROVIDER_UNAVAILABLE. Actual times are null when no observation exists yet for that stop — the API reports missing data instead of inventing it. Two stops are shown here; real routes have many more.
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `number` | `string` | path | Yes | Path param — 5-digit train number, e.g. 12919. |
+| `date` | `string` | query | No | Query param — journey date in YYYY-MM-DD. Omit for today. Allowed: yesterday to +7 days (status), yesterday to +90 days (schedule/route). |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/train/12919/route",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS") {
+  for (const stop of data.stops) {
+    console.log(
+      stop.sequence, stop.station.code, stop.station.name,
+      "arr", stop.scheduledArrival, "dep", stop.scheduledDeparture,
+      "PF", stop.platform, stop.distanceKm + "km",
+    );
+  }
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/train/12919/route"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "trainNumber": "12919",
+    "stops": [
+      {
+        "sequence": 1,
+        "station": { "code": "VGLB", "name": "VIRANGANA LAKSHMIBAI JN" },
+        "isHalt": true,
+        "scheduledArrival": null,
+        "scheduledDeparture": "15:55",
+        "actualArrival": null,
+        "actualDeparture": "15:57",
+        "journeyDay": 1,
+        "platform": 1,
+        "distanceKm": 0,
+        "latitude": 25.4927,
+        "longitude": 78.5841
+      },
+      {
+        "sequence": 2,
+        "station": { "code": "GWL", "name": "GWALIOR JN" },
+        "isHalt": true,
+        "scheduledArrival": "17:35",
+        "scheduledDeparture": "17:40",
+        "actualArrival": "17:49",
+        "actualDeparture": "17:53",
+        "journeyDay": 1,
+        "platform": 2,
+        "distanceKm": 118,
+        "latitude": 26.2144,
+        "longitude": 78.1844
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8Q5",
+    "generatedAt": "2026-10-07T17:52:19Z",
+    "cached": true
+  }
+}
+```
+
+### 4. Search Trains
+
+- ID: `train-search`
+- Purpose: Find trains by number or partial name in one request. Returns matching trains with their number, name and origin/destination codes plus the result count.
+- Contract: `GET /v1/trains/search`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/trains/search?q=rajdhani&limit=5`
+- Docs: [https://railengine.vercel.app/docs/train-search](https://railengine.vercel.app/docs/train-search)
+- Notes: Errors: 400 INVALID_REQUEST (missing or too-short q), 404 NOT_FOUND when nothing matches, 429 RATE_LIMITED. `limit` caps the result size; `count` is the number of results actually returned.
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `q` | `string` | query | Yes | Query param — train number or partial name, e.g. rajdhani. |
+| `limit` | `number` | query | No | Query param — maximum number of results to return. |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/trains/search?q=rajdhani&limit=5",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS") {
+  console.log(data.count, "matches");
+  for (const train of data.results) {
+    console.log(train.number, train.name, train.originCode, "→", train.destinationCode);
+  }
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/trains/search?q=rajdhani&limit=5"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "results": [
+      {
+        "number": "12952",
+        "name": "NDLS MMCT RAJDHANI",
+        "originCode": "NDLS",
+        "destinationCode": "MMCT"
+      },
+      {
+        "number": "12301",
+        "name": "HOWRAH RAJDHANI EX",
+        "originCode": "HWH",
+        "destinationCode": "NDLS"
+      }
+    ],
+    "count": 2
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8Q6",
+    "generatedAt": "2026-10-07T17:52:19Z",
+    "cached": false
+  }
+}
+```
+
+### 5. Station by Code
+
+- ID: `station-by-code`
+- Purpose: Resolve a station code such as NDLS to its full record: canonical name, known aliases, coordinates, state, zone and division.
+- Contract: `GET /v1/station/:code`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/station/NDLS`
+- Docs: [https://railengine.vercel.app/docs/station-by-code](https://railengine.vercel.app/docs/station-by-code)
+- Notes: Errors: 400 INVALID_REQUEST (malformed code), 404 NOT_FOUND for unknown codes, 429 RATE_LIMITED. Station records change rarely, so responses are cached and safe to store.
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `code` | `string` | path | Yes | Path param — station code, e.g. NDLS, HWH, BCT. |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/station/NDLS",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS") {
+  console.log(data.code, data.name, data.zone, data.division);
+  console.log(data.latitude, data.longitude, "aliases:", data.aliases);
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/station/NDLS"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "code": "NDLS",
+    "name": "NEW DELHI",
+    "aliases": ["NEW DELHI RAILWAY STATION", "NDLS"],
+    "latitude": 28.6424,
+    "longitude": 77.2201,
+    "state": "Delhi",
+    "zone": "NR",
+    "division": "DELHI"
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8Q7",
+    "generatedAt": "2026-10-07T17:52:19Z",
+    "cached": true
+  }
+}
+```
+
+### 6. Search Stations
+
+- ID: `station-search`
+- Purpose: Find stations by partial name or code. Returns matching station records with coordinates and the result count.
+- Contract: `GET /v1/stations/search`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/stations/search?q=delhi&limit=5`
+- Docs: [https://railengine.vercel.app/docs/station-search](https://railengine.vercel.app/docs/station-search)
+- Notes: Errors: 400 INVALID_REQUEST (missing or too-short q), 404 NOT_FOUND when nothing matches, 429 RATE_LIMITED. Each result uses the same shape as GET /v1/station/:code.
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `q` | `string` | query | Yes | Query param — partial station name or code, e.g. delhi. |
+| `limit` | `number` | query | No | Query param — maximum number of results to return. |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/stations/search?q=delhi&limit=5",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS") {
+  console.log(data.count, "matches");
+  for (const station of data.results) {
+    console.log(station.code, station.name, station.zone);
+  }
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/stations/search?q=delhi&limit=5"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "results": [
+      {
+        "code": "NDLS",
+        "name": "NEW DELHI",
+        "aliases": ["NEW DELHI RAILWAY STATION", "NDLS"],
+        "latitude": 28.6424,
+        "longitude": 77.2201,
+        "state": "Delhi",
+        "zone": "NR",
+        "division": "DELHI"
+      },
+      {
+        "code": "DSA",
+        "name": "DELHI CANTT",
+        "aliases": ["DELHI CANTONMENT", "DSA"],
+        "latitude": 28.5726,
+        "longitude": 77.1896,
+        "state": "Delhi",
+        "zone": "NR",
+        "division": "DELHI"
+      }
+    ],
+    "count": 2
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8Q8",
+    "generatedAt": "2026-10-07T17:52:19Z",
+    "cached": false
+  }
+}
+```
+
+### 7. Service Health
+
+- ID: `health`
+- Purpose: Liveness check for the API itself: service name, running version, environment and the current server time. Useful for monitoring and for confirming your key and network path work.
+- Contract: `GET /v1/health`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/health`
+- Docs: [https://railengine.vercel.app/docs/health](https://railengine.vercel.app/docs/health)
+- Notes: Requires the same x-api-key header as every other endpoint. Errors: 401 for a missing or invalid key, 429 RATE_LIMITED. Version strings are illustrative — read the live response.
+
+#### Parameters
+
+No parameters.
+
+#### JavaScript example
+
+```javascript
+const res = await fetch("https://railway-engine.apkscope.workers.dev/v1/health", {
+  headers: { "x-api-key": "YOUR_KEY" },
+});
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS") {
+  console.log(data.service, data.version, data.environment, data.time);
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/health"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "service": "railway-engine",
+    "version": "1.4.0",
+    "environment": "production",
+    "time": "2026-10-07T17:52:19Z"
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8Q9",
+    "generatedAt": "2026-10-07T17:52:19Z"
+  }
+}
+```
+
+### 8. Service Version
+
+- ID: `version`
+- Purpose: Returns just the service name and the running version — the smallest possible payload for build scripts, dashboards and support reports.
+- Contract: `GET /v1/version`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/version`
+- Docs: [https://railengine.vercel.app/docs/version](https://railengine.vercel.app/docs/version)
+- Notes: Errors: 401 for a missing or invalid key, 429 RATE_LIMITED. The version value shown is an example — the live endpoint returns the deployed version.
+
+#### Parameters
+
+No parameters.
+
+#### JavaScript example
+
+```javascript
+const res = await fetch("https://railway-engine.apkscope.workers.dev/v1/version", {
+  headers: { "x-api-key": "YOUR_KEY" },
+});
+
+const { status, data } = await res.json();
+if (status === "SUCCESS") {
+  console.log(data.service, data.version);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/version"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "service": "railway-engine",
+    "version": "1.4.0"
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8QA",
+    "generatedAt": "2026-10-07T17:52:19Z"
+  }
+}
+```
+
+### 9. Data Coverage
+
+- ID: `coverage`
+- Purpose: What this dataset really covers, published honestly: per-capability availability with how it was verified and when, plus dataset records such as the station list. Nothing here claims 100% coverage.
+- Contract: `GET /v1/coverage`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/coverage`
+- Docs: [https://railengine.vercel.app/docs/coverage](https://railengine.vercel.app/docs/coverage)
+- Notes: Errors: 401 for a missing or invalid key, 429 RATE_LIMITED. Use this endpoint to decide whether a capability is trustworthy for your use case before promising anything to your users.
+
+#### Parameters
+
+No parameters.
+
+#### JavaScript example
+
+```javascript
+const res = await fetch("https://railway-engine.apkscope.workers.dev/v1/coverage", {
+  headers: { "x-api-key": "YOUR_KEY" },
+});
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS") {
+  console.log("updated", data.updatedAt, "—", data.overallNote);
+  for (const cap of data.capabilities) {
+    console.log(cap.capability, cap.available ? "available" : "unavailable", cap.note);
+  }
+  console.log("stations:", data.datasets.stations.recordCount);
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/coverage"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "updatedAt": "2026-10-07T06:00:00Z",
+    "overallNote": "Coverage is reported per capability. Nothing here claims 100%.",
+    "capabilities": [
+      {
+        "capability": "live_status",
+        "available": true,
+        "verifiedVia": "scheduled_probe",
+        "note": "Position can fall back to a recent observation."
+      },
+      {
+        "capability": "route",
+        "available": true,
+        "verifiedVia": "dataset_check",
+        "note": "Scheduled stops for most trains."
+      }
+    ],
+    "datasets": {
+      "stations": {
+        "present": true,
+        "recordCount": 7000,
+        "note": "Includes major junctions, halts and sheds."
+      }
+    }
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8QB",
+    "generatedAt": "2026-10-07T17:52:19Z",
+    "cached": true
+  }
+}
+```
+
+### 10. Provider Health
+
+- ID: `provider-health`
+- Purpose: Status of each upstream data provider: state, measured latency, last success and last failure times, error count, configured capabilities and a short note. This is how the API stays transparent about where its data comes from.
+- Contract: `GET /v1/provider/health`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/provider/health`
+- Docs: [https://railengine.vercel.app/docs/provider-health](https://railengine.vercel.app/docs/provider-health)
+- Notes: Errors: 401 for a missing or invalid key, 429 RATE_LIMITED. A provider in a degraded state explains elevated freshness ages and STALE_DATA responses elsewhere in the API.
+
+#### Parameters
+
+No parameters.
+
+#### JavaScript example
+
+```javascript
+const res = await fetch("https://railway-engine.apkscope.workers.dev/v1/provider/health", {
+  headers: { "x-api-key": "YOUR_KEY" },
+});
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS") {
+  for (const provider of data.providers) {
+    console.log(
+      provider.name, provider.state,
+      provider.latencyMs + "ms", "errors:", provider.errorCount,
+      provider.note,
+    );
+  }
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/provider/health"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "providers": [
+      {
+        "name": "primary",
+        "state": "UP",
+        "latencyMs": 312,
+        "lastSuccessAt": "2026-10-07T17:51:58Z",
+        "lastFailureAt": null,
+        "errorCount": 0,
+        "configured": true,
+        "capabilities": ["live_status", "schedule", "route"],
+        "note": "Serving requests normally."
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8QC",
+    "generatedAt": "2026-10-07T17:52:19Z",
+    "cached": false
+  }
+}
+```
+
+### 11. PNR Status
+
+- ID: `pnr-status`
+- Purpose: Booking record behind a 10-digit PNR: train, journey date, class, quota, fare paid at booking, chart status and every passenger's current status with coach and berth. Reported exactly as the reservation system returns it — CNF, RAC and WL are never reinterpreted, and a flushed or expired PNR returns 404 PNR_NOT_FOUND.
+- Contract: `GET /v1/pnr/:pnr`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/pnr/4523819076`
+- Docs: [https://railengine.vercel.app/docs/pnr-status](https://railengine.vercel.app/docs/pnr-status)
+- Notes: A PNR is a personal credential: responses are never cached, never written to logs, and never shared between requests — always send it over HTTPS. Errors: 400 INVALID_REQUEST (not 10 digits), 404 PNR_NOT_FOUND (flushed, expired or never issued), 429 RATE_LIMITED, 503 PROVIDER_UNAVAILABLE. The passenger list is reported as PRS reports it; waitlist position is not predicted.
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `pnr` | `string` | path | Yes | Path param - 10-digit PNR, e.g. 4523819076. |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/pnr/4523819076",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS" || status === "STALE_DATA") {
+  console.log(data.trainNumber, data.journeyDate, data.classCode, data.chart?.status);
+  for (const p of data.passengers) {
+    console.log(p.passengerNumber, p.currentStatus, p.coach, p.berthCode);
+  }
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/pnr/4523819076"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "pnrNumber": "4523819076",
+    "trainNumber": "12919",
+    "trainName": "SWARN JAYANTI EXP",
+    "origin": { "code": "DADN", "name": "DR AMBEDKAR NAGAR" },
+    "destination": { "code": "SVDK", "name": "SHRI MATA VAISHNO DEVI KATRA" },
+    "boardingPoint": { "code": "DADN", "name": "DR AMBEDKAR NAGAR" },
+    "reservationUpto": { "code": "SVDK", "name": "SHRI MATA VAISHNO DEVI KATRA" },
+    "journeyDate": "2026-10-12",
+    "classCode": "3A",
+    "quota": "GN",
+    "bookingFare": 1875,
+    "chart": {
+      "prepared": false,
+      "status": "Chart Not Prepared",
+      "url": "https://www.irctc.co.in/online-charts/"
+    },
+    "passengers": [
+      {
+        "passengerNumber": 1,
+        "bookingStatus": "CNF",
+        "currentStatus": "CNF",
+        "coach": "B4",
+        "berthNumber": 32,
+        "berthCode": "UB",
+        "coachPosition": "14",
+        "isConfirmed": true,
+        "isRAC": false,
+        "isWaitlisted": false,
+        "isCancelled": false
+      }
+    ],
+    "observedAt": "2026-10-09T14:02:11+05:30"
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8QD",
+    "generatedAt": "2026-10-09T14:02:11Z",
+    "source": "railradar",
+    "freshness": {
+      "observedAt": "2026-10-09T14:02:11+05:30",
+      "updatedAt": "2026-10-09T14:02:11Z",
+      "ageSeconds": 2,
+      "state": "LIVE"
+    },
+    "cached": false
+  }
+}
+```
+
+### 12. Station Live Board
+
+- ID: `station-board`
+- Purpose: Arrivals and departures for one station over a rolling window around now: every train with its scheduled times at this station, platform, expected (delayed) times, delay minutes and a live state such as at-station, upcoming, departed or scheduled. This is the departures board, driven by the same live observations as the train status endpoint.
+- Contract: `GET /v1/station/:code/live`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/station/NDLS/live?hours=4`
+- Docs: [https://railengine.vercel.app/docs/station-board](https://railengine.vercel.app/docs/station-board)
+- Notes: Errors: 400 INVALID_REQUEST (bad code, hours outside 2/4/6/8, or a non-boolean flag), 404 STATION_NOT_FOUND, 429 RATE_LIMITED, 503 PROVIDER_UNAVAILABLE. `arrival`/`departure` are scheduled clock times (HH:MM IST) and are null at the origin or destination end of a train; `expectedArrival`/`expectedDeparture` are absolute instants including delay and are null when no observation exists. `liveStatus` values are at-station, upcoming, departed, scheduled or unknown (unknown is reported, never guessed).
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `code` | `string` | path | Yes | Path param - station code, e.g. NDLS, HWH, BCT. |
+| `hours` | `number` | query | No | Query param - window in hours ahead of now. One of 2, 4, 6 or 8. Default 4. |
+| `includeIntermediate` | `boolean` | query | No | Query param - include trains that pass without halting (true/false). Default false. |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/station/NDLS/live?hours=4",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS" || status === "STALE_DATA") {
+  console.log(data.station.name, data.window.from, "-", data.window.to, data.count, "trains");
+  for (const t of data.trains) {
+    console.log(
+      t.trainNumber, t.trainName,
+      "arr", t.arrival, "pf", t.platform,
+      "live", t.liveStatus, "delay", t.delayMinutes,
+    );
+  }
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/station/NDLS/live?hours=4"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "station": { "code": "NDLS", "name": "New Delhi" },
+    "window": {
+      "from": "11:45",
+      "to": "17:45",
+      "hoursBack": 2,
+      "hoursAhead": 4
+    },
+    "count": 45,
+    "trains": [
+      {
+        "trainNumber": "12625",
+        "trainName": "Kerala Express",
+        "trainType": "Superfast Express",
+        "origin": { "code": "TVC", "name": "TRIVANDRUM CENTRAL" },
+        "destination": { "code": "NDLS", "name": "NEW DELHI" },
+        "runDays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        "sequence": 433,
+        "arrival": "13:30",
+        "departure": null,
+        "arrivalDay": 3,
+        "departureDay": 3,
+        "distanceKm": 3032.8,
+        "isHalt": true,
+        "platform": "7",
+        "liveStatus": "at-station",
+        "journeyStartDate": "2026-10-07",
+        "expectedArrival": "2026-10-09T13:41:00+05:30",
+        "expectedDeparture": null,
+        "delayMinutes": 11
+      },
+      {
+        "trainNumber": "64432",
+        "trainName": "New Delhi - Ghaziabad EMU",
+        "trainType": "EMU",
+        "origin": { "code": "NDLS", "name": "NEW DELHI" },
+        "destination": { "code": "GZB", "name": "GHAZIABAD" },
+        "runDays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        "sequence": 1,
+        "arrival": null,
+        "departure": "13:50",
+        "arrivalDay": 1,
+        "departureDay": 1,
+        "distanceKm": 0,
+        "isHalt": true,
+        "platform": "13",
+        "liveStatus": "upcoming",
+        "journeyStartDate": "2026-10-09",
+        "expectedArrival": null,
+        "expectedDeparture": "2026-10-09T13:50:00+05:30",
+        "delayMinutes": 0
+      }
+    ],
+    "observedAt": "2026-10-09T13:45:22+05:30"
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8QE",
+    "generatedAt": "2026-10-09T13:45:23Z",
+    "source": "railradar",
+    "freshness": {
+      "observedAt": "2026-10-09T13:45:22+05:30",
+      "updatedAt": "2026-10-09T13:45:23Z",
+      "ageSeconds": 1,
+      "state": "LIVE"
+    },
+    "cached": false
+  }
+}
+```
+
+### 13. Coach Composition
+
+- ID: `coach-composition`
+- Purpose: Rake formation for a train: coach position order from the locomotive, per-class summary counts, reversals where the train changes direction, and per-leg formations for trains that run different rakes on different sections. Berth layouts and per-station formations are available as opt-in extras because they are large.
+- Contract: `GET /v1/train/:number/coaches`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/train/12919/coaches?blueprints=true`
+- Docs: [https://railengine.vercel.app/docs/coach-composition](https://railengine.vercel.app/docs/coach-composition)
+- Notes: Errors: 400 INVALID_REQUEST (bad number or non-boolean flag), 404 TRAIN_NOT_FOUND, 429 RATE_LIMITED, 503 PROVIDER_UNAVAILABLE. `blueprints` and `stationVariations` are null unless requested. Rake data changes rarely, so responses are cached for up to 24 hours; `observedAt` is the provider's generation time, not an observation of live positions. Rakes are pooled and can change without notice — treat a formation as a plan, not a guarantee.
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `number` | `string` | path | Yes | Path param - 5-digit train number, e.g. 12919. |
+| `blueprints` | `boolean` | query | No | Query param - include per-class berth layouts (cabins, berth types). Default false. |
+| `stationVariations` | `boolean` | query | No | Query param - include per-station formations (very large payload). Default false. |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/train/12919/coaches?blueprints=true",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS") {
+  console.log(data.trainName, data.totalCoaches, "coaches -", data.coachPosition);
+  console.log("reverses at:", data.reversals.join(", ") || "none");
+  for (const c of data.rake) {
+    console.log(c.position, c.code, c.classType, c.name, c.totalBerths + " berths");
+  }
+  if (data.blueprints) console.log("3A layout:", data.blueprints["3A"].layout.cabins.length, "cabins");
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/train/12919/coaches?blueprints=true"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "trainNumber": "12919",
+    "trainName": "Malwa SF Express",
+    "origin": { "code": "DADN", "name": "Dr. Ambedkar Nagar" },
+    "destination": { "code": "SVDK", "name": "Shri Mata Vaishno Devi Katra" },
+    "totalCoaches": 23,
+    "coachPosition": "ENG-LPR-GEN-GEN-H1-A1-A2-B1-B2-B3-B4-M1-M2-PC-S1-S2-S3-S4-S5-S6-GEN-GEN-SLRD",
+    "reversals": ["UJN", "BPL"],
+    "rake": [
+      {
+        "position": 1,
+        "code": "ENG",
+        "classType": "LOCO",
+        "name": "Locomotive Engine",
+        "category": "loco",
+        "totalBerths": 0,
+        "hasSeats": false
+      },
+      {
+        "position": 3,
+        "code": "GEN",
+        "classType": "GEN",
+        "name": "General Unreserved (GS)",
+        "category": "gen",
+        "totalBerths": 90,
+        "hasSeats": false
+      },
+      {
+        "position": 7,
+        "code": "B1",
+        "classType": "3A",
+        "name": "AC 3-Tier",
+        "category": "3a",
+        "totalBerths": 72,
+        "hasSeats": true
+      }
+    ],
+    "summary": {
+      "LOCO": 1, "EOG": 1, "GEN": 4, "1A": 1, "2A": 2,
+      "3A": 4, "3E": 2, "PC": 1, "SL": 6, "SLRD": 1
+    },
+    "legs": [
+      {
+        "legIndex": 0,
+        "from": { "code": "DADN", "name": "Dr. Ambedkar Nagar" },
+        "to": { "code": "UJN", "name": "Ujjain Jn" },
+        "isReversed": false,
+        "formation": "ENG-LPR-GEN-GEN-H1-A1-A2-B1-B2-B3-B4-M1-M2-PC-S1-S2-S3-S4-S5-S6-GEN-GEN-SLRD",
+        "coaches": [
+          { "position": 1, "code": "ENG", "classType": "LOCO", "name": "Locomotive Engine", "category": "loco", "totalBerths": 0, "hasSeats": false }
+        ]
+      }
+    ],
+    "blueprints": null,
+    "stationVariations": null,
+    "observedAt": "2026-10-09T13:45:25+05:30"
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8QF",
+    "generatedAt": "2026-10-09T13:45:26Z",
+    "source": "railradar",
+    "cached": false
+  }
+}
+```
+
+### 14. Fare Enquiry
+
+- ID: `fare`
+- Purpose: Itemised fare quote for one train, one date, one travel class and one quota: base fare, reservation and superfast charges, GST, tatkal and dynamic components, and the total, together with the distance. Every charge comes from the fare engine as reported — nothing is rounded, estimated or filled in.
+- Contract: `GET /v1/train/:number/fare`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/train/12919/fare?source=DADN&destination=SVDK&class=3A&quota=GN`
+- Docs: [https://railengine.vercel.app/docs/fare](https://railengine.vercel.app/docs/fare)
+- Notes: One class per request: to compare classes, call the endpoint once per class code (the value in `summary` of GET /v1/train/:number/coaches lists the classes a train actually carries) and respect the 60 req/min limit. Charges the fare engine does not report are null, never zero. Errors: 400 INVALID_REQUEST (missing source/destination/class, bad class or quota code, date outside the window), 404 TRAIN_NOT_FOUND, 429 RATE_LIMITED, 503 PROVIDER_UNAVAILABLE. Quotas such as tatkal open at fixed times; a quote is valid for the journey date shown, not a booking guarantee.
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `number` | `string` | path | Yes | Path param - 5-digit train number, e.g. 12919. |
+| `source` | `string` | query | Yes | Query param - boarding station code, e.g. DADN. |
+| `destination` | `string` | query | Yes | Query param - destination station code, e.g. SVDK. |
+| `class` | `string` | query | Yes | Query param - travel class code, e.g. 3A, 2A, SL, EC. |
+| `quota` | `string` | query | No | Query param - booking quota code. Default GN (general). Also TQ, SS and similar. |
+| `date` | `string` | query | No | Query param - journey date in YYYY-MM-DD. Omit for today. Allowed: yesterday to +90 days. |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/train/12919/fare?source=DADN&destination=SVDK&class=3A&quota=GN",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS" || status === "STALE_DATA") {
+  console.log(data.trainName, data.distanceKm + "km", data.classCode, data.quotaCode);
+  console.log("total", data.breakdown.totalFare, "base", data.breakdown.baseFare);
+  console.log("GST", data.breakdown.goodsServiceTax, "superfast", data.breakdown.superfastCharge);
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/train/12919/fare?source=DADN&destination=SVDK&class=3A&quota=GN"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "trainNumber": "12919",
+    "trainName": "Malwa SF Express",
+    "source": "DADN",
+    "destination": "SVDK",
+    "journeyDate": "2026-10-12",
+    "classCode": "3A",
+    "quotaCode": "GN",
+    "distanceKm": 1639,
+    "breakdown": {
+      "baseFare": 1700,
+      "reservationCharge": 40,
+      "superfastCharge": 45,
+      "tatkalFare": 0,
+      "goodsServiceTax": 90,
+      "cateringCharge": 0,
+      "dynamicFare": 0,
+      "otherCharge": 0,
+      "fuelAmount": 0,
+      "totalConcession": 0,
+      "wpServiceTax": 0,
+      "totalFare": 1875
+    },
+    "observedAt": "2026-10-09T13:45:31+05:30"
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8QG",
+    "generatedAt": "2026-10-09T13:45:31Z",
+    "source": "railradar",
+    "freshness": {
+      "observedAt": "2026-10-09T13:45:31+05:30",
+      "updatedAt": "2026-10-09T13:45:31Z",
+      "ageSeconds": 3,
+      "state": "LIVE"
+    },
+    "cached": false
+  }
+}
+```
+
+### 15. Platform Numbers
+
+- ID: `platforms`
+- Purpose: Platform allocation for a train at every station the source has reports for: the platform label, the source's own confidence tag (a share such as "88%" or the word "most") and the feedback count behind it, exactly as upstream reported them. Stations without a usable report are omitted rather than guessed, and trainName stays null when the source names no train.
+- Contract: `GET /v1/train/:number/platforms`
+- Full URL example: `https://railway-engine.apkscope.workers.dev/v1/train/12951/platforms`
+- Docs: [https://railengine.vercel.app/docs/platforms](https://railengine.vercel.app/docs/platforms)
+- Notes: Platforms come from rider feedback on WhereIsMyTrain, so every assignment carries the source's own confidence tag — treat it as a hint, not a guarantee, and check the station displays on arrival. meta deliberately carries no freshness: allocation is decided per run, not per second, so the payload is cached for up to 10 minutes instead (observedAt is the source's snapshot time). Only stations with at least one usable report appear; an empty stations array means the source has no record of the run. Errors: 400 INVALID_REQUEST (bad number or date outside the window), 404 TRAIN_NOT_FOUND, 429 RATE_LIMITED, 503 PROVIDER_UNAVAILABLE.
+
+#### Parameters
+
+| Name | Type | Location | Required | Description |
+|---|---|---|---|---|
+| `number` | `string` | path | Yes | Path param — 5-digit train number, e.g. 12951. |
+| `date` | `string` | query | No | Query param — journey date in YYYY-MM-DD. Omit for today. Allowed: yesterday to +7 days. |
+
+#### JavaScript example
+
+```javascript
+const res = await fetch(
+  "https://railway-engine.apkscope.workers.dev/v1/train/12951/platforms",
+  { headers: { "x-api-key": "YOUR_KEY" } },
+);
+
+const { status, data, error } = await res.json();
+if (status === "SUCCESS") {
+  for (const stop of data.stations) {
+    const best = stop.assignments[0];
+    console.log(stop.station.code, "-> platform", best?.platform, best?.confidence ?? "");
+  }
+} else {
+  console.error(status, error?.code, error?.message);
+}
+```
+
+#### cURL example
+
+```bash
+curl -H "x-api-key: YOUR_KEY" "https://railway-engine.apkscope.workers.dev/v1/train/12951/platforms"
+```
+
+#### Sample response
+
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "trainNumber": "12951",
+    "trainName": null,
+    "journeyDate": "2026-10-09",
+    "stations": [
+      {
+        "station": { "code": "BRC", "name": "Vadodara Jn" },
+        "assignments": [
+          { "platform": "2", "confidence": "88%", "feedbackCount": null }
+        ]
+      },
+      {
+        "station": { "code": "NDLS", "name": "New Delhi" },
+        "assignments": [
+          { "platform": "3", "confidence": "most", "feedbackCount": null }
+        ]
+      }
+    ],
+    "observedAt": "2026-10-09T08:38:21+05:30"
+  },
+  "error": null,
+  "meta": {
+    "requestId": "req_01J8Z3K8QH",
+    "generatedAt": "2026-10-09T13:45:31Z",
+    "source": "whereismytrain",
+    "cached": false
+  }
+}
+```
+
+## Integration checklist
+
+1. Store the API key server-side and send `x-api-key` on every request.
+2. Validate the train number, `YYYY-MM-DD` dates and query text before calling.
+3. Check `status` (or the HTTP status) before reading `data`.
+4. Handle `STALE_DATA`, nullable fields, `freshness` and `confidence` explicitly.
+5. Respect 60 requests per minute; back off on 429 and retry 503 with exponential backoff.
+6. Do not cache live status for long; schedule, route and station data can be cached.
+7. Read only the fields documented for the endpoint you call.
+
+## Documentation section links
+
+- [Introduction](https://railengine.vercel.app/docs/introduction)
+- [Getting Started](https://railengine.vercel.app/docs/getting-started)
+- [Authentication](https://railengine.vercel.app/docs/authentication)
+- [Rate Limits & Honesty](https://railengine.vercel.app/docs/rate-limits)
+- [Live Status](https://railengine.vercel.app/docs/live-status)
+- [Schedule](https://railengine.vercel.app/docs/schedule)
+- [Route](https://railengine.vercel.app/docs/route)
+- [Train Search](https://railengine.vercel.app/docs/train-search)
+- [Station by Code](https://railengine.vercel.app/docs/station-by-code)
+- [Station Search](https://railengine.vercel.app/docs/station-search)
+- [Station Live Board](https://railengine.vercel.app/docs/station-board)
+- [Coach Composition](https://railengine.vercel.app/docs/coach-composition)
+- [Fare Enquiry](https://railengine.vercel.app/docs/fare)
+- [Platform Numbers](https://railengine.vercel.app/docs/platforms)
+- [PNR Status](https://railengine.vercel.app/docs/pnr-status)
+- [Health](https://railengine.vercel.app/docs/health)
+- [Version](https://railengine.vercel.app/docs/version)
+- [Coverage](https://railengine.vercel.app/docs/coverage)
+- [Provider Health](https://railengine.vercel.app/docs/provider-health)
+- [Playground](https://railengine.vercel.app/docs/playground)
+- [Errors & Status Codes](https://railengine.vercel.app/docs/errors)

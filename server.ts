@@ -58,28 +58,153 @@ interface TrainEvent {
   raw?: string;
 }
 
+interface StationRef {
+  code: string;
+  name: string;
+}
+
+interface LiveTrainLocation {
+  latitude: number;
+  longitude: number;
+  precision: 'gps' | 'station';
+  stationCode?: string;
+  stationName?: string;
+  observedAt: string | null;
+  source?: string;
+}
+
+interface TrainFreshness {
+  state: 'LIVE' | 'RECENT' | 'STALE';
+  observedAt: string | null;
+  updatedAt: string | null;
+  ageSeconds: number | null;
+}
+
+interface TrainRouteProgress {
+  completedStops: number | null;
+  remainingStops: number | null;
+  totalStops: number | null;
+  percent: number | null;
+}
+
 interface TrainStatusSnapshot {
   trainNumber: string;
+  trainName?: string | null;
+  journeyDate?: string | null;
+  runStatus?: string | null;
+  envelopeStatus?: 'SUCCESS' | 'STALE_DATA' | 'ERROR';
   source: 'live' | 'cached' | 'scheduled-fallback';
   fetchedAt: number;
   stale: boolean;
   delayMinutes: number | null;
+  speedKmph?: number | null;
+  currentStation?: StationRef | null;
+  previousStation?: StationRef | null;
+  nextStation?: StationRef | null;
+  eta?: {
+    stationCode: string | null;
+    timeIst: string | null;
+    rawValue: string | null;
+    source: string | null;
+  } | null;
+  routeProgress?: TrainRouteProgress | null;
+  liveLocation?: LiveTrainLocation | null;
+  freshness?: TrainFreshness | null;
+  confidence?: 'HIGH' | 'MEDIUM' | 'LOW' | null;
+  exceptions?: string[];
+  errorCode?: string | null;
   currentStatus: string;
   events: TrainEvent[];
   upstreamConfigured: boolean;
   notice?: string;
 }
 
+interface StationLookupRecord {
+  code: string;
+  name: string;
+  latitude: number | null;
+  longitude: number | null;
+  state?: string | null;
+  zone?: string | null;
+  fetchedAt: number;
+}
+
 const WEATHER_TTL_MS = 30 * 60 * 1000;
 const WEATHER_STALE_MS = 6 * 60 * 60 * 1000;
-const TRAIN_ACTIVE_TTL_MS = 5 * 60 * 1000;
-const TRAIN_STALE_MS = 30 * 60 * 1000;
+const TRAIN_ACTIVE_TTL_MS = 60 * 1000; // 60s live status cache (honors RailEngine freshness & 60 req/min limit)
+const TRAIN_STALE_MS = 15 * 60 * 1000;
+const STATION_TTL_MS = 24 * 60 * 60 * 1000;
 
 let weatherCache: {data: Record<string, WeatherSnapshot>; fetchedAt: number} | null = null;
 let weatherInFlight: Promise<Record<string, WeatherSnapshot>> | null = null;
 
 const trainCache = new Map<string, TrainStatusSnapshot>();
 const trainInFlight = new Map<string, Promise<TrainStatusSnapshot>>();
+const stationCache = new Map<string, StationLookupRecord>();
+const stationInFlight = new Map<string, Promise<StationLookupRecord | null>>();
+let railEngineRateLimitedUntil = 0;
+
+// Pre-seeded coordinates for stops along the 6 IV MCET 2026 rail corridors
+// so station-level fallback position resolution uses zero extra RailEngine API quota.
+const KNOWN_STATION_COORDS: Record<string, {name: string; lat: number; lng: number}> = {
+  TVC: {name: 'Thiruvananthapuram Central', lat: 8.4875, lng: 76.9525},
+  VAK: {name: 'Varkala Sivagiri', lat: 8.7379, lng: 76.7163},
+  QLN: {name: 'Kollam Jn', lat: 8.8879, lng: 76.5955},
+  KYJ: {name: 'Kayamkulam Jn', lat: 9.1795, lng: 76.5067},
+  CNGR: {name: 'Chengannur', lat: 9.3183, lng: 76.6152},
+  TRVL: {name: 'Tiruvalla', lat: 9.3834, lng: 76.5741},
+  KTYM: {name: 'Kottayam', lat: 9.5931, lng: 76.5326},
+  ERS: {name: 'Ernakulam Jn', lat: 9.9699, lng: 76.2914},
+  ERN: {name: 'Ernakulam Town', lat: 9.9912, lng: 76.2886},
+  AWY: {name: 'Aluva', lat: 10.1076, lng: 76.3516},
+  TCR: {name: 'Thrissur', lat: 10.5159, lng: 76.2078},
+  SRR: {name: 'Shoranur Jn', lat: 10.7611, lng: 76.2712},
+  CLT: {name: 'Kozhikode', lat: 11.2468, lng: 75.7804},
+  CAN: {name: 'Kannur', lat: 11.8745, lng: 75.3704},
+  MAJN: {name: 'Mangaluru Jn', lat: 12.8698, lng: 74.8861},
+  UD: {name: 'Udupi', lat: 13.3347, lng: 74.7695},
+  MAO: {name: 'Madgaon Jn', lat: 15.2689, lng: 73.9697},
+  THVM: {name: 'Thivim', lat: 15.6177, lng: 73.8414},
+  RN: {name: 'Ratnagiri', lat: 17.0012, lng: 73.3324},
+  PNVL: {name: 'Panvel Jn', lat: 18.9901, lng: 73.1206},
+  TNA: {name: 'Thane', lat: 19.186, lng: 72.9759},
+  LTT: {name: 'Lokmanya Tilak Terminus', lat: 19.0699, lng: 72.8919},
+  KYN: {name: 'Kalyan Jn', lat: 19.2351, lng: 73.1305},
+  NK: {name: 'Nashik Road', lat: 19.9478, lng: 73.8419},
+  BSL: {name: 'Bhusaval Jn', lat: 21.0468, lng: 75.7873},
+  ET: {name: 'Itarsi Jn', lat: 22.6134, lng: 77.7647},
+  BPL: {name: 'Bhopal Jn', lat: 23.2687, lng: 77.4126},
+  VGLB: {name: 'Virangana Lakshmibai Jhansi Jn', lat: 25.4484, lng: 78.5567},
+  JHS: {name: 'Jhansi Jn', lat: 25.4484, lng: 78.5567},
+  GWL: {name: 'Gwalior Jn', lat: 26.2144, lng: 78.1844},
+  AGC: {name: 'Agra Cantt', lat: 27.1579, lng: 77.9896},
+  MTJ: {name: 'Mathura Jn', lat: 27.4744, lng: 77.6746},
+  BTE: {name: 'Bharatpur Jn', lat: 27.2305, lng: 77.4899},
+  JP: {name: 'Jaipur Jn', lat: 26.9196, lng: 75.7878},
+  AII: {name: 'Ajmer Jn', lat: 26.4565, lng: 74.6377},
+  JU: {name: 'Jodhpur Jn', lat: 26.2838, lng: 73.0226},
+  FL: {name: 'Phalodi Jn', lat: 27.131, lng: 72.368},
+  AQG: {name: 'Ashapura Gomat', lat: 26.953, lng: 71.883},
+  JSM: {name: 'Jaisalmer', lat: 26.9124, lng: 70.9229},
+  DEC: {name: 'Delhi Cantt', lat: 28.5919, lng: 77.1157},
+  NZM: {name: 'Hazrat Nizamuddin', lat: 28.5878, lng: 77.2537},
+  NDLS: {name: 'New Delhi', lat: 28.6424, lng: 77.2201},
+  DLI: {name: 'Delhi Jn', lat: 28.6619, lng: 77.2274},
+  SSB: {name: 'Shakurbasti', lat: 28.6853, lng: 77.1292},
+  KOTA: {name: 'Kota Jn', lat: 25.2244, lng: 75.8819},
+  RTM: {name: 'Ratlam Jn', lat: 23.3342, lng: 75.0487},
+  BRC: {name: 'Vadodara Jn', lat: 22.3107, lng: 73.1812},
+  ST: {name: 'Surat', lat: 21.2049, lng: 72.8411},
+};
+
+function parseRetryAfterMs(headerVal: string | null): number {
+  if (!headerVal) return 15_000;
+  const secs = Number.parseInt(headerVal, 10);
+  if (Number.isFinite(secs) && secs > 0) {
+    return Math.min(60_000, Math.max(5_000, secs * 1000));
+  }
+  return 15_000;
+}
 
 const SEASONAL_DEC_FALLBACK: Record<string, Omit<WeatherSnapshot, 'fetchedAt' | 'source'>> = {
   tvc: {
@@ -355,17 +480,40 @@ async function getWeatherCached(): Promise<{
   return {locations: fresh, cacheAgeSeconds: 0};
 }
 
-function formatStationObj(st: unknown): string | null {
-  if (!st) return null;
-  if (typeof st === 'string' && st.trim()) return st.trim();
-  if (typeof st === 'object') {
-    const rec = st as Record<string, unknown>;
-    const name = typeof rec.name === 'string' ? rec.name.trim() : '';
-    const code = typeof rec.code === 'string' ? rec.code.trim() : '';
-    if (name && code && !name.includes(code)) return `${name} (${code})`;
-    return name || code || null;
+function getRailEngineApiKey(): string {
+  return (process.env.RAILENGINE_API_KEY || RAILENGINE_API_KEY || '').trim();
+}
+
+function formatIsoToIstHHMM(isoStr: unknown): string | null {
+  if (typeof isoStr !== 'string' || !isoStr.trim()) return null;
+  const parsed = Date.parse(isoStr);
+  if (!Number.isNaN(parsed)) {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(parsed));
   }
-  return null;
+  const match = isoStr.match(/T(\d{2}:\d{2})/);
+  return match ? match[1] : null;
+}
+
+function parseStationRef(st: unknown): StationRef | null {
+  if (!st || typeof st !== 'object') return null;
+  const rec = st as Record<string, unknown>;
+  const code = typeof rec.code === 'string' ? rec.code.trim().toUpperCase() : '';
+  const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+  if (!code && !name) return null;
+  return {code: code || name, name: name || code};
+}
+
+function formatStationRef(ref: StationRef | null): string | null {
+  if (!ref) return null;
+  if (ref.name && ref.code && !ref.name.toUpperCase().includes(ref.code.toUpperCase())) {
+    return `${ref.name} (${ref.code})`;
+  }
+  return ref.name || ref.code;
 }
 
 function formatRunStatus(raw: unknown): string {
@@ -392,228 +540,573 @@ function formatRunStatus(raw: unknown): string {
   );
 }
 
-function parseRailEngineResponse(
+function isValidStatusDateParam(dateStr: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const nowIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  const todayUtcMs = Date.UTC(
+    nowIst.getUTCFullYear(),
+    nowIst.getUTCMonth(),
+    nowIst.getUTCDate(),
+  );
+  const targetMs = Date.parse(`${dateStr}T00:00:00Z`);
+  if (Number.isNaN(targetMs)) return false;
+  const diffDays = Math.round((targetMs - todayUtcMs) / (24 * 60 * 60 * 1000));
+  return diffDays >= -1 && diffDays <= 7;
+}
+
+async function fetchStationFromRailEngine(codeRaw: string): Promise<StationLookupRecord | null> {
+  const code = codeRaw.trim().toUpperCase();
+  if (!/^[A-Z0-9]{1,8}$/.test(code)) return null;
+
+  const known = KNOWN_STATION_COORDS[code];
+  if (known) {
+    return {
+      code,
+      name: known.name,
+      latitude: known.lat,
+      longitude: known.lng,
+      fetchedAt: Date.now(),
+    };
+  }
+
+  const now = Date.now();
+  const cached = stationCache.get(code);
+  if (cached && now - cached.fetchedAt < STATION_TTL_MS) {
+    return cached;
+  }
+
+  const apiKey = getRailEngineApiKey();
+  if (!apiKey || now < railEngineRateLimitedUntil) {
+    return cached ?? null;
+  }
+
+  let pending = stationInFlight.get(code);
+  if (!pending) {
+    pending = (async () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(
+          `${RAILENGINE_BASE_URL}/v1/station/${encodeURIComponent(code)}`,
+          {
+            signal: controller.signal,
+            headers: {
+              Accept: 'application/json',
+              'x-api-key': apiKey,
+            },
+          },
+        );
+        if (res.status === 429) {
+          railEngineRateLimitedUntil = Date.now() + parseRetryAfterMs(res.headers.get('retry-after'));
+          return cached ?? null;
+        }
+        const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+        if (
+          !res.ok ||
+          !json ||
+          (json.status !== 'SUCCESS' && json.status !== 'STALE_DATA') ||
+          !json.data ||
+          typeof json.data !== 'object'
+        ) {
+          return cached ?? null;
+        }
+        const d = json.data as Record<string, unknown>;
+        const lat = typeof d.latitude === 'number' && Number.isFinite(d.latitude) ? d.latitude : null;
+        const lng = typeof d.longitude === 'number' && Number.isFinite(d.longitude) ? d.longitude : null;
+        const record: StationLookupRecord = {
+          code: typeof d.code === 'string' ? d.code.toUpperCase() : code,
+          name: typeof d.name === 'string' ? d.name : code,
+          latitude: lat,
+          longitude: lng,
+          state: typeof d.state === 'string' ? d.state : null,
+          zone: typeof d.zone === 'string' ? d.zone : null,
+          fetchedAt: Date.now(),
+        };
+        stationCache.set(code, record);
+        return record;
+      } catch {
+        return cached ?? null;
+      } finally {
+        clearTimeout(timeout);
+      }
+    })().finally(() => {
+      stationInFlight.delete(code);
+    });
+    stationInFlight.set(code, pending);
+  }
+
+  return pending;
+}
+
+async function parseRailEngineResponse(
   trainNumber: string,
   payload: unknown,
   now: number,
-): TrainStatusSnapshot {
-  const events: TrainEvent[] = [];
-  let delayMinutes: number | null = null;
-  let currentStatus = 'Live running status retrieved from RailEngine.';
-  let notice: string | undefined;
+): Promise<TrainStatusSnapshot> {
+  if (!payload || typeof payload !== 'object') {
+    return {
+      trainNumber,
+      envelopeStatus: 'ERROR',
+      source: 'scheduled-fallback',
+      fetchedAt: now,
+      stale: true,
+      delayMinutes: null,
+      liveLocation: null,
+      currentStatus: 'RailEngine returned an unexpected empty response.',
+      events: [],
+      upstreamConfigured: true,
+      notice: 'Showing scheduled timetable until RailEngine responds with valid status data.',
+    };
+  }
 
-  if (payload && typeof payload === 'object') {
-    const envelope = payload as Record<string, unknown>;
-    const errorField = envelope.error;
-    if (errorField && typeof errorField === 'object') {
-      const errObj = errorField as Record<string, unknown>;
-      const errMsg = String(errObj.message || errObj.code || 'RailEngine returned an error.');
-      return {
-        trainNumber,
-        source: 'scheduled-fallback',
-        fetchedAt: now,
-        stale: true,
-        delayMinutes: null,
-        currentStatus: errMsg,
-        events: [],
-        upstreamConfigured: true,
-        notice: 'Showing scheduled timetable while RailEngine reports no active live run.',
+  const envelope = payload as Record<string, unknown>;
+  const envelopeStatusRaw = typeof envelope.status === 'string' ? envelope.status.toUpperCase() : '';
+
+  // Contract Rule: Always check envelope.status BEFORE reading data!
+  if (envelopeStatusRaw !== 'SUCCESS' && envelopeStatusRaw !== 'STALE_DATA') {
+    const errObj =
+      envelope.error && typeof envelope.error === 'object'
+        ? (envelope.error as Record<string, unknown>)
+        : null;
+    const errCode = typeof errObj?.code === 'string' ? errObj.code : envelopeStatusRaw || 'ERROR';
+    const errMsg =
+      typeof errObj?.message === 'string' && errObj.message.trim()
+        ? errObj.message.trim()
+        : 'No live running data returned by RailEngine.';
+    return {
+      trainNumber,
+      envelopeStatus: 'ERROR',
+      errorCode: errCode,
+      source: 'scheduled-fallback',
+      fetchedAt: now,
+      stale: true,
+      delayMinutes: null,
+      liveLocation: null,
+      currentStatus: errMsg,
+      events: [],
+      upstreamConfigured: true,
+      notice:
+        errCode === 'TRAIN_NOT_FOUND' || errCode === 'NOT_FOUND'
+          ? 'No active run reported for this date (train may not run today). Scheduled timetable remains active.'
+          : `RailEngine error (${errCode}). Scheduled timetable remains available offline.`,
+    };
+  }
+
+  if (!envelope.data || typeof envelope.data !== 'object') {
+    return {
+      trainNumber,
+      envelopeStatus: 'ERROR',
+      source: 'scheduled-fallback',
+      fetchedAt: now,
+      stale: true,
+      delayMinutes: null,
+      liveLocation: null,
+      currentStatus: 'RailEngine reported no status payload for this train.',
+      events: [],
+      upstreamConfigured: true,
+    };
+  }
+
+  const isStaleEnvelope = envelopeStatusRaw === 'STALE_DATA';
+  const data = envelope.data as Record<string, unknown>;
+  const events: TrainEvent[] = [];
+
+  // Delay (honoring both delay.minutes and top-level delayMinutes, preserving null when unreported)
+  const delayObj =
+    data.delay && typeof data.delay === 'object' ? (data.delay as Record<string, unknown>) : null;
+  let delayMinutes: number | null = null;
+  const rawDelay = delayObj?.minutes ?? data.delayMinutes;
+  if (typeof rawDelay === 'number' && Number.isFinite(rawDelay)) {
+    delayMinutes = rawDelay;
+  }
+
+  const trainName = typeof data.trainName === 'string' ? data.trainName : null;
+  const journeyDate = typeof data.journeyDate === 'string' ? data.journeyDate : null;
+  const runStatus = typeof data.status === 'string' ? data.status : null;
+  const runStatusLabel = formatRunStatus(runStatus);
+
+  const prevRef = parseStationRef(data.previousStation);
+  const currRef = parseStationRef(data.currentStation);
+  const nextRef = parseStationRef(data.nextStation);
+  const destRef = parseStationRef(data.destination);
+
+  const prevSt = formatStationRef(prevRef);
+  const currSt = formatStationRef(currRef);
+  const nextSt = formatStationRef(nextRef);
+  const destSt = formatStationRef(destRef);
+
+  const speedKmph =
+    typeof data.speedKmph === 'number' && Number.isFinite(data.speedKmph) ? data.speedKmph : null;
+
+  const etaObj =
+    data.eta && typeof data.eta === 'object' ? (data.eta as Record<string, unknown>) : null;
+  const etaRawValue = typeof etaObj?.value === 'string' ? etaObj.value : null;
+  const etaTimeIst = formatIsoToIstHHMM(etaRawValue);
+  const etaSource = typeof etaObj?.source === 'string' ? etaObj.source : null;
+  const etaStationCode = typeof etaObj?.stationCode === 'string' ? etaObj.stationCode : null;
+
+  const posObj =
+    data.position && typeof data.position === 'object'
+      ? (data.position as Record<string, unknown>)
+      : null;
+  const posObservedAt =
+    typeof posObj?.observedAt === 'string'
+      ? posObj.observedAt
+      : typeof data.observedAt === 'string'
+        ? data.observedAt
+        : null;
+  const observedTimeIst = formatIsoToIstHHMM(posObservedAt);
+
+  // Freshness & Confidence metadata (never fabricated)
+  const freshnessObj =
+    data.freshness && typeof data.freshness === 'object'
+      ? (data.freshness as Record<string, unknown>)
+      : envelope.meta &&
+          typeof envelope.meta === 'object' &&
+          (envelope.meta as Record<string, unknown>).freshness &&
+          typeof (envelope.meta as Record<string, unknown>).freshness === 'object'
+        ? ((envelope.meta as Record<string, unknown>).freshness as Record<string, unknown>)
+        : null;
+
+  const rawFreshState =
+    typeof freshnessObj?.state === 'string' ? freshnessObj.state.toUpperCase() : null;
+  const freshness: TrainFreshness | null =
+    rawFreshState === 'LIVE' || rawFreshState === 'RECENT' || rawFreshState === 'STALE'
+      ? {
+          state: rawFreshState,
+          observedAt:
+            typeof freshnessObj?.observedAt === 'string' ? freshnessObj.observedAt : posObservedAt,
+          updatedAt: typeof freshnessObj?.updatedAt === 'string' ? freshnessObj.updatedAt : null,
+          ageSeconds:
+            typeof freshnessObj?.ageSeconds === 'number' && Number.isFinite(freshnessObj.ageSeconds)
+              ? freshnessObj.ageSeconds
+              : null,
+        }
+      : null;
+
+  const rawConfidence =
+    typeof data.confidence === 'string' ? data.confidence.toUpperCase() : null;
+  const confidence: 'HIGH' | 'MEDIUM' | 'LOW' | null =
+    rawConfidence === 'HIGH' || rawConfidence === 'MEDIUM' || rawConfidence === 'LOW'
+      ? rawConfidence
+      : null;
+
+  const progressObj =
+    data.routeProgress && typeof data.routeProgress === 'object'
+      ? (data.routeProgress as Record<string, unknown>)
+      : null;
+  const routeProgress: TrainRouteProgress | null = progressObj
+    ? {
+        completedStops:
+          typeof progressObj.completedStops === 'number' ? progressObj.completedStops : null,
+        remainingStops:
+          typeof progressObj.remainingStops === 'number' ? progressObj.remainingStops : null,
+        totalStops: typeof progressObj.totalStops === 'number' ? progressObj.totalStops : null,
+        percent: typeof progressObj.percent === 'number' ? progressObj.percent : null,
+      }
+    : null;
+
+  const exceptions = Array.isArray(data.exceptions)
+    ? data.exceptions.map((e) => String(e)).filter(Boolean)
+    : [];
+
+  // Resolve live coordinates honestly:
+  // 1) Direct GPS lat/lng from data.position if present
+  // 2) Otherwise resolve currentStation.code / position.stationCode via cached GET /v1/station/:code
+  // 3) Otherwise null (never substitute a guessed coordinate)
+  let liveLocation: LiveTrainLocation | null = null;
+  const posLat =
+    typeof posObj?.latitude === 'number' && Number.isFinite(posObj.latitude)
+      ? posObj.latitude
+      : null;
+  const posLng =
+    typeof posObj?.longitude === 'number' && Number.isFinite(posObj.longitude)
+      ? posObj.longitude
+      : null;
+  const posStationCode =
+    typeof posObj?.stationCode === 'string' && posObj.stationCode.trim()
+      ? posObj.stationCode.trim().toUpperCase()
+      : currRef?.code || null;
+
+  if (posLat !== null && posLng !== null) {
+    liveLocation = {
+      latitude: posLat,
+      longitude: posLng,
+      precision: 'gps',
+      stationCode: posStationCode || undefined,
+      stationName: currRef?.name,
+      observedAt: posObservedAt,
+      source: typeof posObj?.source === 'string' ? posObj.source : 'provider',
+    };
+  } else if (posStationCode) {
+    const stationRec = await fetchStationFromRailEngine(posStationCode);
+    if (stationRec && stationRec.latitude !== null && stationRec.longitude !== null) {
+      liveLocation = {
+        latitude: stationRec.latitude,
+        longitude: stationRec.longitude,
+        precision: 'station',
+        stationCode: stationRec.code,
+        stationName: currRef?.name || stationRec.name,
+        observedAt: posObservedAt,
+        source: 'station-lookup',
       };
     }
+  }
 
-    const data =
-      envelope.data && typeof envelope.data === 'object'
-        ? (envelope.data as Record<string, unknown>)
-        : envelope;
+  // Structured live milestone events
+  if (prevSt) {
+    events.push({station: prevSt, status: 'Previous station passed', time: 'Passed'});
+  }
+  if (currSt) {
+    events.push({
+      station: currSt,
+      status: runStatusLabel,
+      time: observedTimeIst ? `${observedTimeIst} IST` : 'Current',
+    });
+  }
+  if (nextSt) {
+    events.push({
+      station: nextSt,
+      status: etaSource ? `Next stop (${etaSource.toLowerCase()})` : 'Next stop',
+      time: etaTimeIst ? `${etaTimeIst} IST` : '--:--',
+    });
+  }
+  if (destSt && destSt !== currSt && destSt !== nextSt) {
+    events.push({
+      station: destSt,
+      status: 'Final destination',
+      time:
+        routeProgress?.remainingStops !== null && routeProgress?.remainingStops !== undefined
+          ? `${routeProgress.remainingStops} stops left`
+          : 'Destination',
+    });
+  }
 
-    // Extract delay from RailEngine v1 schema (delayMinutes or delay.minutes)
-    const delayObj =
-      data.delay && typeof data.delay === 'object' ? (data.delay as Record<string, unknown>) : null;
-    const rawDelay =
-      data.delayMinutes ??
-      delayObj?.minutes ??
-      data.delay_minutes ??
-      data.delay ??
-      data.late_mins;
-    if (typeof rawDelay === 'number' && Number.isFinite(rawDelay)) {
-      delayMinutes = rawDelay;
-    } else if (typeof rawDelay === 'string') {
-      const m = rawDelay.match(/-?\d+/);
-      if (m) delayMinutes = Number.parseInt(m[0], 10);
-    }
+  // Primary status summary
+  const summaryParts: string[] = [
+    journeyDate ? `${runStatusLabel} (${journeyDate})` : runStatusLabel,
+  ];
+  if (currSt) summaryParts.push(`At ${currSt}`);
+  if (nextSt) {
+    summaryParts.push(etaTimeIst ? `Next: ${nextSt} (${etaTimeIst} IST)` : `Next: ${nextSt}`);
+  }
+  if (speedKmph !== null && speedKmph > 0) {
+    summaryParts.push(`${Math.round(speedKmph)} km/h`);
+  }
+  const currentStatus = summaryParts.join(' · ');
 
-    // Parse RailEngine v1 structured position & station objects
-    const runStatusLabel = formatRunStatus(data.status);
-    const journeyDate = typeof data.journeyDate === 'string' ? data.journeyDate : null;
-    const prevSt = formatStationObj(data.previousStation);
-    const currSt = formatStationObj(data.currentStation);
-    const nextSt = formatStationObj(data.nextStation);
-    const destSt = formatStationObj(data.destination);
-
-    const etaObj =
-      data.eta && typeof data.eta === 'object' ? (data.eta as Record<string, unknown>) : null;
-    const etaTime = etaObj?.value ? extractHHMM(etaObj.value) : null;
-    const etaSource =
-      typeof etaObj?.source === 'string' ? etaObj.source.toLowerCase() : 'eta';
-
-    const posObj =
-      data.position && typeof data.position === 'object'
-        ? (data.position as Record<string, unknown>)
-        : null;
-    const observedTime = posObj?.observedAt
-      ? extractHHMM(posObj.observedAt)
-      : data.observedAt
-        ? extractHHMM(data.observedAt)
-        : null;
-
-    const progressObj =
-      data.routeProgress && typeof data.routeProgress === 'object'
-        ? (data.routeProgress as Record<string, unknown>)
-        : null;
-
-    // Build structured live milestone events for the UI
-    if (prevSt) {
-      events.push({station: prevSt, status: 'Previous station passed', time: 'Passed'});
-    }
-    if (currSt) {
-      events.push({
-        station: currSt,
-        status: runStatusLabel,
-        time: observedTime ? `${observedTime} IST` : 'Current',
-      });
-    }
-    if (nextSt) {
-      events.push({
-        station: nextSt,
-        status: `Next stop (${etaSource})`,
-        time: etaTime ? `${etaTime} IST` : '--:--',
-      });
-    }
-    if (destSt && destSt !== currSt && destSt !== nextSt) {
-      events.push({
-        station: destSt,
-        status: 'Final destination',
-        time:
-          progressObj && typeof progressObj.remainingStops === 'number'
-            ? `${progressObj.remainingStops} stops left`
-            : 'Destination',
-      });
-    }
-
-    // Also support array-based station payloads if returned on other endpoints
-    if (events.length === 0) {
-      const candidateArrays = [data.stations, data.route, data.events, data.stops];
-      for (const arr of candidateArrays) {
-        if (!Array.isArray(arr) || arr.length === 0) continue;
-        for (const item of arr) {
-          if (item && typeof item === 'object') {
-            const rec = item as Record<string, unknown>;
-            const stationLabel = formatStationObj(rec) || 'Station';
-            const statusText = String(rec.status || rec.event || 'Scheduled');
-            const timeText = String(rec.eta || rec.etd || rec.time || '--:--');
-            events.push({station: stationLabel, status: statusText, time: timeText});
-          }
-        }
-        if (events.length > 0) break;
-      }
-    }
-
-    // Compose crisp primary status summary
-    const parts: string[] = [
-      journeyDate ? `${runStatusLabel} (${journeyDate})` : runStatusLabel,
-    ];
-    if (currSt) parts.push(`At ${currSt}`);
-    if (nextSt) {
-      parts.push(etaTime ? `Next: ${nextSt} (${etaTime} IST)` : `Next: ${nextSt}`);
-    }
-    if (typeof data.speedKmph === 'number' && data.speedKmph > 0) {
-      parts.push(`${Math.round(data.speedKmph)} km/h`);
-    }
-    currentStatus = parts.join(' · ');
-
-    // Compose freshness & route progress notice
-    const noticeParts: string[] = [];
-    const freshness =
-      data.freshness && typeof data.freshness === 'object'
-        ? (data.freshness as Record<string, unknown>)
-        : null;
-    if (typeof freshness?.provider === 'string') {
-      noticeParts.push(`Provider: ${freshness.provider}`);
-    }
-    if (
-      progressObj &&
-      typeof progressObj.completedStops === 'number' &&
-      typeof progressObj.totalStops === 'number'
-    ) {
-      const pct = typeof progressObj.percent === 'number' ? ` (${progressObj.percent}%)` : '';
-      noticeParts.push(
-        `Route progress: ${progressObj.completedStops}/${progressObj.totalStops} stops${pct}`,
-      );
-    }
-    if (Array.isArray(data.exceptions) && data.exceptions.length > 0) {
-      noticeParts.push(`Alerts: ${data.exceptions.map((e) => String(e)).join(', ')}`);
-    }
-    if (noticeParts.length > 0) {
-      notice = noticeParts.join(' · ');
-    }
+  // Notice combining freshness, confidence, progress, and STALE_DATA honesty
+  const noticeParts: string[] = [];
+  if (isStaleEnvelope) {
+    noticeParts.push('Older observation (STALE_DATA)');
+  }
+  if (freshness) {
+    const ageLabel =
+      freshness.ageSeconds !== null ? ` (${freshness.ageSeconds}s old)` : '';
+    noticeParts.push(`Freshness: ${freshness.state}${ageLabel}`);
+  }
+  if (confidence) {
+    noticeParts.push(`Confidence: ${confidence}`);
+  }
+  if (
+    routeProgress &&
+    routeProgress.completedStops !== null &&
+    routeProgress.totalStops !== null
+  ) {
+    const pct = routeProgress.percent !== null ? ` (${routeProgress.percent}%)` : '';
+    noticeParts.push(
+      `Progress: ${routeProgress.completedStops}/${routeProgress.totalStops} stops${pct}`,
+    );
+  }
+  if (exceptions.length > 0) {
+    noticeParts.push(`Alerts: ${exceptions.join(', ')}`);
   }
 
   return {
     trainNumber,
+    trainName,
+    journeyDate,
+    runStatus,
+    envelopeStatus: isStaleEnvelope ? 'STALE_DATA' : 'SUCCESS',
     source: 'live',
     fetchedAt: now,
-    stale: false,
+    stale: isStaleEnvelope || freshness?.state === 'STALE',
     delayMinutes,
+    speedKmph,
+    currentStation: currRef,
+    previousStation: prevRef,
+    nextStation: nextRef,
+    eta: etaObj
+      ? {
+          stationCode: etaStationCode,
+          timeIst: etaTimeIst,
+          rawValue: etaRawValue,
+          source: etaSource,
+        }
+      : null,
+    routeProgress,
+    liveLocation,
+    freshness,
+    confidence,
+    exceptions,
+    errorCode: null,
     currentStatus,
     events,
     upstreamConfigured: true,
-    notice,
+    notice: noticeParts.length > 0 ? noticeParts.join(' · ') : undefined,
   };
 }
 
-async function fetchTrainFromRailEngine(trainNumber: string): Promise<TrainStatusSnapshot> {
+async function fetchRailEngineStatusOnce(
+  trainNumber: string,
+  dateParam: string | null,
+  apiKey: string,
+): Promise<{status: number; json: unknown; retryAfter: string | null}> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const qs = dateParam ? `?date=${encodeURIComponent(dateParam)}` : '';
+    const url = `${RAILENGINE_BASE_URL}/v1/train/${encodeURIComponent(trainNumber)}/status${qs}`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'x-api-key': apiKey,
+      },
+    });
+    const json = await res.json().catch(() => null);
+    return {status: res.status, json, retryAfter: res.headers.get('retry-after')};
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchTrainFromRailEngine(
+  trainNumber: string,
+  dateParam: string | null,
+): Promise<TrainStatusSnapshot> {
   const now = Date.now();
-  if (!RAILENGINE_API_KEY) {
+  const cacheKey = `${trainNumber}:${dateParam || 'today'}`;
+  const apiKey = getRailEngineApiKey();
+
+  if (!apiKey) {
     return {
       trainNumber,
+      envelopeStatus: 'ERROR',
+      errorCode: 'MISSING_API_KEY',
       source: 'scheduled-fallback',
       fetchedAt: now,
       stale: false,
       delayMinutes: null,
+      liveLocation: null,
       currentStatus:
         'Showing scheduled timetable. Add RAILENGINE_API_KEY in server secrets to activate live RailEngine tracking.',
       events: [],
       upstreamConfigured: false,
       notice:
-        'RailEngine proxy is ready and will cache responses for 5 minutes across all students once RAILENGINE_API_KEY is configured.',
+        'RailEngine proxy is ready and will cache live responses across all students once RAILENGINE_API_KEY is configured.',
     };
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12000);
+  if (now < railEngineRateLimitedUntil) {
+    const existing = trainCache.get(cacheKey);
+    if (existing) {
+      return {
+        ...existing,
+        source: 'cached',
+        stale: true,
+        notice: 'RailEngine rate limit backoff active. Showing last cached status.',
+      };
+    }
+    return {
+      trainNumber,
+      envelopeStatus: 'ERROR',
+      errorCode: 'RATE_LIMITED',
+      source: 'scheduled-fallback',
+      fetchedAt: now,
+      stale: true,
+      delayMinutes: null,
+      liveLocation: null,
+      currentStatus: 'RailEngine rate limit reached (60 req/min). Cooling down briefly.',
+      events: [],
+      upstreamConfigured: true,
+      notice: 'Scheduled timings remain available offline. Retry in under a minute.',
+    };
+  }
 
   try {
-    const url = `${RAILENGINE_BASE_URL}/v1/train/${encodeURIComponent(trainNumber)}/status`;
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        Accept: 'application/json',
-        'x-api-key': RAILENGINE_API_KEY,
-      },
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
+    let attempt = await fetchRailEngineStatusOnce(trainNumber, dateParam, apiKey);
+
+    // Retry once with short backoff ONLY on 503 PROVIDER_UNAVAILABLE per integration checklist
+    if (attempt.status === 503) {
+      await new Promise((r) => setTimeout(r, 650));
+      attempt = await fetchRailEngineStatusOnce(trainNumber, dateParam, apiKey);
+    }
+
+    if (attempt.status === 429) {
+      railEngineRateLimitedUntil = Date.now() + parseRetryAfterMs(attempt.retryAfter);
+      const existing = trainCache.get(cacheKey);
+      if (existing) {
+        return {
+          ...existing,
+          source: 'cached',
+          stale: true,
+          notice: 'RailEngine rate limit reached. Showing last cached status.',
+        };
+      }
+      return {
+        trainNumber,
+        envelopeStatus: 'ERROR',
+        errorCode: 'RATE_LIMITED',
+        source: 'scheduled-fallback',
+        fetchedAt: now,
+        stale: true,
+        delayMinutes: null,
+        liveLocation: null,
+        currentStatus: 'RailEngine rate limit reached (HTTP 429). Backing off automatically.',
+        events: [],
+        upstreamConfigured: true,
+      };
+    }
+
+    if (attempt.status === 401) {
+      return {
+        trainNumber,
+        envelopeStatus: 'ERROR',
+        errorCode: 'UNAUTHORIZED',
+        source: 'scheduled-fallback',
+        fetchedAt: now,
+        stale: true,
+        delayMinutes: null,
+        liveLocation: null,
+        currentStatus: 'RailEngine API key was rejected (HTTP 401). Verify RAILENGINE_API_KEY in Secrets.',
+        events: [],
+        upstreamConfigured: true,
+      };
+    }
+
+    if (attempt.status === 400 || attempt.status === 404) {
+      // Parse structured error envelope cleanly without retrying
+      return await parseRailEngineResponse(trainNumber, attempt.json, now);
+    }
+
+    if (attempt.status < 200 || attempt.status >= 300) {
+      const errObj =
+        attempt.json && typeof attempt.json === 'object' && 'error' in attempt.json
+          ? ((attempt.json as Record<string, unknown>).error as Record<string, unknown> | null)
+          : null;
       const errMsg =
-        json && typeof json === 'object' && 'error' in json && json.error
-          ? String((json.error as Record<string, unknown>).message || `RailEngine HTTP ${res.status}`)
-          : `RailEngine HTTP ${res.status}`;
+        typeof errObj?.message === 'string' ? errObj.message : `RailEngine HTTP ${attempt.status}`;
       throw new Error(errMsg);
     }
-    const parsed = parseRailEngineResponse(trainNumber, json, now);
-    trainCache.set(trainNumber, parsed);
+
+    const parsed = await parseRailEngineResponse(trainNumber, attempt.json, now);
+    if (parsed.envelopeStatus === 'SUCCESS' || parsed.envelopeStatus === 'STALE_DATA') {
+      trainCache.set(cacheKey, parsed);
+    }
     return parsed;
   } catch (err) {
-    const existing = trainCache.get(trainNumber);
+    const existing = trainCache.get(cacheKey);
     if (existing && now - existing.fetchedAt < TRAIN_STALE_MS) {
       return {
         ...existing,
@@ -625,42 +1118,45 @@ async function fetchTrainFromRailEngine(trainNumber: string): Promise<TrainStatu
     const msg = err instanceof Error ? err.message : 'RailEngine upstream unavailable.';
     return {
       trainNumber,
+      envelopeStatus: 'ERROR',
+      errorCode: 'UPSTREAM_ERROR',
       source: 'scheduled-fallback',
       fetchedAt: now,
       stale: true,
       delayMinutes: null,
+      liveLocation: null,
       currentStatus: `Scheduled timetable active (${msg}).`,
       events: [],
       upstreamConfigured: true,
       notice: 'Scheduled timings remain available offline. Tap Refresh to retry RailEngine.',
     };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
 async function getTrainStatusCached(
   trainNumber: string,
+  dateParam: string | null,
   forceRefresh: boolean,
 ): Promise<TrainStatusSnapshot & {cacheAgeSeconds: number}> {
   const now = Date.now();
-  const cached = trainCache.get(trainNumber);
+  const cacheKey = `${trainNumber}:${dateParam || 'today'}`;
+  const cached = trainCache.get(cacheKey);
 
   if (cached && !forceRefresh && now - cached.fetchedAt < TRAIN_ACTIVE_TTL_MS) {
     return {
       ...cached,
       source: 'cached',
-      stale: false,
+      stale: cached.envelopeStatus === 'STALE_DATA' || cached.freshness?.state === 'STALE',
       cacheAgeSeconds: Math.round((now - cached.fetchedAt) / 1000),
     };
   }
 
-  let inFlight = trainInFlight.get(trainNumber);
+  let inFlight = trainInFlight.get(cacheKey);
   if (!inFlight) {
-    inFlight = fetchTrainFromRailEngine(trainNumber).finally(() => {
-      trainInFlight.delete(trainNumber);
+    inFlight = fetchTrainFromRailEngine(trainNumber, dateParam).finally(() => {
+      trainInFlight.delete(cacheKey);
     });
-    trainInFlight.set(trainNumber, inFlight);
+    trainInFlight.set(cacheKey, inFlight);
   }
 
   if (cached && !forceRefresh && now - cached.fetchedAt < TRAIN_STALE_MS) {
@@ -687,8 +1183,9 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      railEngineConfigured: Boolean(RAILENGINE_API_KEY),
+      railEngineConfigured: Boolean(getRailEngineApiKey()),
       cachedTrains: trainCache.size,
+      cachedStations: stationCache.size,
       weatherCached: Boolean(weatherCache),
       timestamp: Date.now(),
     });
@@ -700,15 +1197,41 @@ async function startServer() {
     res.json(payload);
   });
 
+  app.get('/api/station/:code', async (req, res) => {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{1,8}$/.test(code)) {
+      res.status(400).json({error: 'Invalid station code.'});
+      return;
+    }
+    const station = await fetchStationFromRailEngine(code);
+    if (!station) {
+      res.status(404).json({error: 'Station not found.'});
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.json(station);
+  });
+
   app.get('/api/train/:trainNumber', async (req, res) => {
     const trainNumber = String(req.params.trainNumber || '').trim();
     if (!/^\d{5}$/.test(trainNumber)) {
       res.status(400).json({error: 'Invalid 5-digit Indian Railways train number.'});
       return;
     }
+    const rawDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+    let dateParam: string | null = null;
+    if (rawDate) {
+      if (!isValidStatusDateParam(rawDate)) {
+        res.status(400).json({
+          error: 'Invalid date parameter. Use YYYY-MM-DD within yesterday to +7 days.',
+        });
+        return;
+      }
+      dateParam = rawDate;
+    }
     const force = req.query.force === '1';
-    const payload = await getTrainStatusCached(trainNumber, force);
-    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    const payload = await getTrainStatusCached(trainNumber, dateParam, force);
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
     res.json(payload);
   });
 

@@ -136,13 +136,62 @@ export interface TrainEvent {
   raw?: string;
 }
 
+export interface StationRef {
+  code: string;
+  name: string;
+}
+
+export interface LiveTrainLocation {
+  latitude: number;
+  longitude: number;
+  precision: 'gps' | 'station';
+  stationCode?: string;
+  stationName?: string;
+  observedAt: string | null;
+  source?: string;
+}
+
+export interface TrainFreshness {
+  state: 'LIVE' | 'RECENT' | 'STALE';
+  observedAt: string | null;
+  updatedAt: string | null;
+  ageSeconds: number | null;
+}
+
+export interface TrainRouteProgress {
+  completedStops: number | null;
+  remainingStops: number | null;
+  totalStops: number | null;
+  percent: number | null;
+}
+
 export interface TrainStatusSnapshot {
   trainNumber: string;
+  trainName?: string | null;
+  journeyDate?: string | null;
+  runStatus?: string | null;
+  envelopeStatus?: 'SUCCESS' | 'STALE_DATA' | 'ERROR';
   source: 'live' | 'cached' | 'scheduled-fallback';
   fetchedAt: number;
   cacheAgeSeconds: number;
   stale: boolean;
   delayMinutes: number | null;
+  speedKmph?: number | null;
+  currentStation?: StationRef | null;
+  previousStation?: StationRef | null;
+  nextStation?: StationRef | null;
+  eta?: {
+    stationCode: string | null;
+    timeIst: string | null;
+    rawValue: string | null;
+    source: string | null;
+  } | null;
+  routeProgress?: TrainRouteProgress | null;
+  liveLocation?: LiveTrainLocation | null;
+  freshness?: TrainFreshness | null;
+  confidence?: 'HIGH' | 'MEDIUM' | 'LOW' | null;
+  exceptions?: string[];
+  errorCode?: string | null;
   currentStatus: string;
   events: TrainEvent[];
   upstreamConfigured: boolean;

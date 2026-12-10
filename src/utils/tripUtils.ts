@@ -31,6 +31,8 @@ export function formatRelativeAge(fetchedAt: number): string {
 
 export interface LiveTripMoment {
   phase: 'pre-trip' | 'in-trip' | 'completed';
+  isTrainJourney: boolean;
+  activeTrain: TrainLeg | null;
   activeDay: TripDay;
   nextTrain: TrainLeg | null;
   countdownLabel: string;
@@ -61,6 +63,8 @@ export function computeLiveTripMoment(nowMs: number): LiveTripMoment {
   if (nowMs < tripStartMs) {
     return {
       phase: 'pre-trip',
+      isTrainJourney: false,
+      activeTrain: null,
       activeDay: TRIP_DAYS[0],
       nextTrain: TRAIN_LEGS[0],
       countdownLabel: 'Departure Countdown',
@@ -72,6 +76,8 @@ export function computeLiveTripMoment(nowMs: number): LiveTripMoment {
   if (nowMs > tripEndMs) {
     return {
       phase: 'completed',
+      isTrainJourney: false,
+      activeTrain: null,
       activeDay: TRIP_DAYS[TRIP_DAYS.length - 1],
       nextTrain: null,
       countdownLabel: 'Circuit Complete',
@@ -89,6 +95,8 @@ export function computeLiveTripMoment(nowMs: number): LiveTripMoment {
     const arrMs = Date.parse(aboardTrain.arrivalIsoIst);
     return {
       phase: 'in-trip',
+      isTrainJourney: true,
+      activeTrain: aboardTrain,
       activeDay: matchedDay,
       nextTrain: aboardTrain,
       countdownLabel: `En Route to ${aboardTrain.destinationName}`,
@@ -102,6 +110,8 @@ export function computeLiveTripMoment(nowMs: number): LiveTripMoment {
     const depMs = Date.parse(upcomingTrain.departureIsoIst);
     return {
       phase: 'in-trip',
+      isTrainJourney: false,
+      activeTrain: null,
       activeDay: matchedDay,
       nextTrain: upcomingTrain,
       countdownLabel: `Next Boarding · ${upcomingTrain.originCode}`,
@@ -112,6 +122,8 @@ export function computeLiveTripMoment(nowMs: number): LiveTripMoment {
 
   return {
     phase: 'in-trip',
+    isTrainJourney: false,
+    activeTrain: null,
     activeDay: matchedDay,
     nextTrain: null,
     countdownLabel: 'Final Leg',
