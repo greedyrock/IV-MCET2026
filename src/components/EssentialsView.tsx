@@ -111,42 +111,44 @@ export function EssentialsView({
   const goaMax = weatherByLocation.goa?.maxC ?? 32;
 
   return (
-    <div className="space-y-6">
-      {/* M3 Segmented Pill Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div
-          role="tablist"
-          aria-label="Trip essentials sections"
-          className="inline-flex items-center gap-1.5 p-1.5 rounded-full bg-[var(--md-surface-container)]"
-        >
-          {(
-            [
-              {id: 'hotels', label: 'Hotels & Package'},
-              {id: 'packing', label: `Packing (${packedCount}/${PACKING_ITEMS.length})`},
-              {id: 'sos', label: 'SOS & Contacts'},
-            ] as const
-          ).map((tab) => {
-            const active = subTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setSubTab(tab.id);
-                  if (tab.id !== 'hotels') onClearFocusedHotel();
-                }}
-                className={`min-h-[42px] px-5 py-2 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]'
-                    : 'text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+    <div className="space-y-5 sm:space-y-6">
+      {/* Frosted Depth-Outlined Segmented Pill Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="overflow-x-auto no-scrollbar -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
+          <div
+            role="tablist"
+            aria-label="Trip essentials sections"
+            className="inline-flex items-center gap-1 p-1.5 rounded-full glass-panel"
+          >
+            {(
+              [
+                {id: 'hotels', label: 'Hotels & Package'},
+                {id: 'packing', label: `Packing (${packedCount}/${PACKING_ITEMS.length})`},
+                {id: 'sos', label: 'SOS & Contacts'},
+              ] as const
+            ).map((tab) => {
+              const active = subTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setSubTab(tab.id);
+                    if (tab.id !== 'hotels') onClearFocusedHotel();
+                  }}
+                  className={`min-h-[44px] px-4 sm:px-5 py-2 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'glass-depth-outline bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
+                      : 'text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <p className="text-xs text-[var(--md-on-surface-variant)]">
@@ -156,18 +158,18 @@ export function EssentialsView({
 
       {/* HOTELS & PACKAGE */}
       {subTab === 'hotels' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+        <div className="space-y-5 sm:space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
             {HOTELS.map((hotel) => {
               const isHighlighted = focusedHotelId === hotel.id;
               const weather = weatherByLocation[hotel.weatherLocationId];
               return (
                 <article
                   key={hotel.id}
-                  className={`rounded-[28px] p-6 flex flex-col justify-between gap-4 transition-colors ${
+                  className={`rounded-[26px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col justify-between gap-4 transition-all ${
                     isHighlighted
-                      ? 'bg-[var(--md-surface-container-highest)] ring-2 ring-[var(--md-primary)]'
-                      : 'bg-[var(--md-surface-container)]'
+                      ? 'glass-panel-elevated ring-2 ring-[var(--md-primary)]'
+                      : 'glass-panel'
                   }`}
                 >
                   <div className="space-y-3">
@@ -180,7 +182,7 @@ export function EssentialsView({
                           {hotel.name}
                         </h3>
                       </div>
-                      <span className="w-10 h-10 rounded-2xl bg-[var(--md-surface-container-high)] flex items-center justify-center shrink-0 text-[var(--md-on-surface-variant)]">
+                      <span className="w-10 h-10 rounded-2xl glass-panel-sub flex items-center justify-center shrink-0 text-[var(--md-on-surface-variant)]">
                         <Hotel className="w-5 h-5" aria-hidden="true" />
                       </span>
                     </div>
@@ -189,7 +191,7 @@ export function EssentialsView({
                       {hotel.neighborhood}
                     </p>
 
-                    <div className="pt-3 border-t border-[var(--md-outline-variant)] space-y-1.5 text-xs text-[var(--md-on-surface)]">
+                    <div className="pt-3 border-t border-[var(--depth-border)] space-y-1.5 text-xs text-[var(--md-on-surface)]">
                       <div>
                         <span className="text-[var(--md-on-surface-variant)]">Stay:</span>{' '}
                         {hotel.stayType} · {hotel.sharingBasis}
@@ -224,12 +226,12 @@ export function EssentialsView({
                     </ul>
                   </div>
 
-                  <div className="pt-3 border-t border-[var(--md-outline-variant)]">
+                  <div className="pt-3 border-t border-[var(--depth-border)]">
                     <a
                       href={hotel.mapsUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="min-h-[40px] px-3 -ml-3 rounded-full text-xs font-semibold text-[var(--md-primary)] hover:bg-[var(--md-surface-container-high)] inline-flex items-center gap-1.5 transition-colors"
+                      className="min-h-[44px] px-4 rounded-full glass-btn text-xs font-semibold text-[var(--md-primary)] inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <span>Open in Google Maps</span>
                       <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -240,8 +242,8 @@ export function EssentialsView({
             })}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <section className="rounded-[28px] bg-[var(--md-surface-container)] p-6 space-y-3">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+            <section className="rounded-[26px] sm:rounded-[28px] glass-panel p-5 sm:p-6 space-y-3">
               <h3 className="font-display text-lg font-bold text-[var(--md-on-surface)]">
                 Package Inclusions
               </h3>
@@ -252,7 +254,7 @@ export function EssentialsView({
               </ul>
             </section>
 
-            <section className="rounded-[28px] bg-[var(--md-surface-container)] p-6 space-y-3">
+            <section className="rounded-[26px] sm:rounded-[28px] glass-panel p-5 sm:p-6 space-y-3">
               <h3 className="font-display text-lg font-bold text-[var(--md-on-surface)]">
                 Not Included (Self-Expense)
               </h3>
@@ -263,7 +265,7 @@ export function EssentialsView({
               </ul>
             </section>
 
-            <section className="rounded-[28px] bg-[var(--md-surface-container)] p-6 space-y-3">
+            <section className="rounded-[26px] sm:rounded-[28px] glass-panel p-5 sm:p-6 space-y-3">
               <h3 className="font-display text-lg font-bold text-[var(--md-on-surface)]">
                 Important Group Policies
               </h3>
@@ -279,8 +281,8 @@ export function EssentialsView({
 
       {/* PACKING LIST */}
       {subTab === 'packing' && (
-        <div className="space-y-6">
-          <div className="rounded-[28px] bg-[var(--md-weather-cool)] text-[var(--md-on-weather-cool)] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-5 sm:space-y-6">
+          <div className="rounded-[26px] sm:rounded-[28px] glass-panel bg-[var(--md-weather-cool)] text-[var(--md-on-weather-cool)] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
               <Snowflake className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
@@ -299,22 +301,22 @@ export function EssentialsView({
               </div>
             </div>
 
-            <M3Button variant="outlined" compact onClick={resetPacking} className="self-start">
+            <M3Button variant="tonal" compact onClick={resetPacking} className="self-start">
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Reset List</span>
             </M3Button>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
             {(Object.keys(CATEGORY_LABELS) as PackingItem['category'][]).map((category) => {
               const items = PACKING_ITEMS.filter((i) => i.category === category);
               const doneInCat = items.filter((i) => checkedIds[i.id]).length;
               return (
                 <section
                   key={category}
-                  className="rounded-[28px] bg-[var(--md-surface-container)] p-6 space-y-4"
+                  className="rounded-[26px] sm:rounded-[28px] glass-panel p-5 sm:p-6 space-y-4"
                 >
-                  <div className="flex items-center justify-between pb-3 border-b border-[var(--md-outline-variant)]">
+                  <div className="flex items-center justify-between pb-3 border-b border-[var(--depth-border)]">
                     <h3 className="font-display text-lg font-bold text-[var(--md-on-surface)]">
                       {CATEGORY_LABELS[category]}
                     </h3>
@@ -323,7 +325,7 @@ export function EssentialsView({
                     </span>
                   </div>
 
-                  <div className="divide-y divide-[var(--md-outline-variant)]">
+                  <div className="divide-y divide-[var(--depth-border)]">
                     {items.map((item) => {
                       const checked = Boolean(checkedIds[item.id]);
                       return (
@@ -376,8 +378,8 @@ export function EssentialsView({
 
       {/* SOS & CONTACTS */}
       {subTab === 'sos' && (
-        <div className="space-y-6">
-          <div className="rounded-[28px] bg-[var(--md-error-container)] text-[var(--md-on-error-container)] p-6 flex items-start gap-3.5">
+        <div className="space-y-5 sm:space-y-6">
+          <div className="rounded-[26px] sm:rounded-[28px] glass-panel bg-[var(--md-error-container)] text-[var(--md-on-error-container)] p-5 sm:p-6 flex items-start gap-3.5">
             <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-1">
               <h2 className="font-display text-lg font-bold">Emergency & Group Contacts</h2>
@@ -388,7 +390,7 @@ export function EssentialsView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
             {DEFAULT_SOS_CONTACTS.map((contact) => {
               const phoneValue = contact.editable
                 ? customPhones[contact.id] ?? ''
@@ -398,7 +400,7 @@ export function EssentialsView({
               return (
                 <div
                   key={contact.id}
-                  className="rounded-[28px] bg-[var(--md-surface-container)] p-6 flex flex-col justify-between gap-4"
+                  className="rounded-[26px] sm:rounded-[28px] glass-panel p-5 sm:p-6 flex flex-col justify-between gap-4"
                 >
                   <div>
                     <div className="text-xs text-[var(--md-on-surface-variant)]">
@@ -417,12 +419,12 @@ export function EssentialsView({
                         onChange={(e) => updateCustomPhone(contact.id, e.target.value)}
                         placeholder="+91 98XXX XXXXX"
                         aria-label={`${contact.label} phone number`}
-                        className="flex-1 min-h-[48px] px-4 rounded-2xl bg-[var(--md-surface-container-high)] border border-[var(--md-outline-variant)] text-sm font-mono-tabular text-[var(--md-on-surface)] placeholder:text-[var(--md-on-surface-variant)] focus:outline-none focus:border-[var(--md-primary)]"
+                        className="flex-1 min-h-[48px] px-4 rounded-2xl glass-input text-base sm:text-sm font-mono-tabular text-[var(--md-on-surface)] placeholder:text-[var(--md-on-surface-variant)]"
                       />
                       {cleanTel.length >= 3 && (
                         <a
                           href={`tel:${cleanTel}`}
-                          className="min-h-[48px] px-5 rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                          className="min-h-[48px] px-5 rounded-full glass-btn bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
                         >
                           <Phone className="w-4 h-4" aria-hidden="true" />
                           <span>Call</span>
@@ -430,13 +432,13 @@ export function EssentialsView({
                       )}
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--md-outline-variant)]">
-                      <span className="font-mono-tabular text-lg font-bold text-[var(--md-on-surface)]">
+                    <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--depth-border)]">
+                      <span className="font-mono-tabular text-base sm:text-lg font-bold text-[var(--md-on-surface)]">
                         {phoneValue}
                       </span>
                       <a
                         href={`tel:${cleanTel}`}
-                        className="min-h-[48px] px-5 py-2 rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap hover:brightness-105 transition-all"
+                        className="min-h-[48px] px-5 py-2 rounded-full glass-btn bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap"
                       >
                         <Phone className="w-4 h-4" aria-hidden="true" />
                         <span>Call Now</span>

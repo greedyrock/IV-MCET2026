@@ -19,6 +19,7 @@ export default defineConfig(() => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'maplibre-gl-worker.mjs',
+          'assets/aistudio/*.jpg',
         ],
         manifest: {
           id: '/',

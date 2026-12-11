@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
+import {DayBackdropStage} from './components/DayBackdropStage';
 import {EssentialsView} from './components/EssentialsView';
 import {ItineraryView} from './components/ItineraryView';
 import {LiveTripBanner} from './components/LiveTripBanner';
@@ -25,11 +26,11 @@ import {useTripLiveData} from './hooks/useTripLiveData';
 import type {AppTab, TripDay} from './types/trip';
 import {computeLiveTripMoment} from './utils/tripUtils';
 
-const NAV_ITEMS: {id: AppTab; label: string; icon: typeof CalendarDays}[] = [
-  {id: 'itinerary', label: 'Itinerary', icon: CalendarDays},
-  {id: 'map', label: 'Route Map', icon: Compass},
-  {id: 'trains', label: 'Trains', icon: TrainFront},
-  {id: 'essentials', label: 'Essentials', icon: Backpack},
+const NAV_ITEMS: {id: AppTab; label: string; shortLabel: string; icon: typeof CalendarDays}[] = [
+  {id: 'itinerary', label: 'Itinerary', shortLabel: 'Itinerary', icon: CalendarDays},
+  {id: 'map', label: 'Route Map', shortLabel: 'Map', icon: Compass},
+  {id: 'trains', label: 'Trains', shortLabel: 'Trains', icon: TrainFront},
+  {id: 'essentials', label: 'Essentials', shortLabel: 'Essentials', icon: Backpack},
 ];
 
 export default function App() {
@@ -46,7 +47,6 @@ export default function App() {
     trainNumber: TRAIN_LEGS[0].trainNumber,
   });
   const [simulatedTimestamp, setSimulatedTimestamp] = useState<number | null>(null);
-  const [isScrolled, setIsScrolled] = useState(false);
 
   const {
     weatherByLocation,
@@ -63,16 +63,8 @@ export default function App() {
     fetchStationBoard,
   } = useTripLiveData();
 
-  useEffect(() => {
-    const onScroll = () => setIsScrolled(window.scrollY > 12);
-    onScroll();
-    window.addEventListener('scroll', onScroll, {passive: true});
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
   const currentDay = TRIP_DAYS[selectedDayIndex] || TRIP_DAYS[0];
 
-  // Determine active trip moment & live train journey state (updates every minute when not simulated)
   const [clockTick, setClockTick] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setClockTick(Date.now()), 30_000);
@@ -89,8 +81,9 @@ export default function App() {
 
   const handleSelectDay = useCallback((nextIndex: number) => {
     setSelectedDayIndex((prev) => {
-      setDayDirection(nextIndex >= prev ? 1 : -1);
-      return nextIndex;
+      const clamped = Math.max(0, Math.min(TRIP_DAYS.length - 1, nextIndex));
+      setDayDirection(clamped >= prev ? 1 : -1);
+      return clamped;
     });
   }, []);
 
@@ -161,14 +154,16 @@ export default function App() {
   return (
     <div
       data-day-accent={currentDay.accentKey}
-      className="min-h-screen flex flex-col bg-[var(--md-surface)] text-[var(--md-on-surface)]"
+      className="relative min-h-screen flex flex-col text-[var(--md-on-surface)]"
     >
-      {/* Solid M3 Left Navigation Rail (Tablet & Desktop >= 600px) */}
+      {/* Dynamic Day-by-Day Full-Bleed Scenic Background & Adaptive Atmospheric Veil */}
+      <DayBackdropStage dayNumber={currentDay.dayNumber} />
+
+      {/* Desktop Frosted Left Navigation Rail (>= 600px) */}
       <aside
         aria-label="Primary navigation rail"
-        className="hidden min-[600px]:flex fixed top-0 left-0 bottom-0 z-40 w-[88px] flex-col items-center py-4 gap-5 bg-[var(--md-surface-container-low)] border-r border-[var(--md-outline-variant)]/40"
+        className="hidden min-[600px]:flex fixed top-0 left-0 bottom-0 z-40 w-[86px] flex-col items-center py-4 gap-5 glass-bar border-r"
       >
-        {/* Top Rail FAB: Quick Track Active Train / Open Route Map */}
         <button
           type="button"
           onClick={() =>
@@ -186,17 +181,16 @@ export default function App() {
               ? `Show ${selectedTrainNumber} on Map`
               : `Track Train ${currentTrainNumber}`
           }
-          className="w-14 h-14 rounded-[18px] bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] m3-elevation-2 hover:brightness-105 active:scale-[0.97] transition-all flex items-center justify-center cursor-pointer"
+          className="w-13 h-13 rounded-2xl glass-btn bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] flex items-center justify-center cursor-pointer"
         >
           {activeTab === 'trains' ? (
-            <Compass className="w-6 h-6" aria-hidden="true" />
+            <Compass className="w-5 h-5" aria-hidden="true" />
           ) : (
-            <TrainFront className="w-6 h-6" aria-hidden="true" />
+            <TrainFront className="w-5 h-5" aria-hidden="true" />
           )}
         </button>
 
-        {/* Rail Destinations */}
-        <nav className="flex flex-col items-center gap-3 w-full px-2">
+        <nav className="flex flex-col items-center gap-2.5 w-full px-2">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -206,16 +200,16 @@ export default function App() {
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 onClick={() => handleSelectNav(item.id)}
-                className="w-full min-h-[56px] flex flex-col items-center justify-center gap-1 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] rounded-2xl"
+                className="w-full min-h-[54px] flex flex-col items-center justify-center gap-1 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] rounded-2xl"
               >
                 <span
-                  className={`w-14 h-8 rounded-full flex items-center justify-center transition-colors ${
+                  className={`w-13 h-8 rounded-full flex items-center justify-center transition-all duration-150 ${
                     active
-                      ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]'
-                      : 'text-[var(--md-on-surface-variant)] group-hover:bg-[var(--md-surface-container-high)] group-hover:text-[var(--md-on-surface)]'
+                      ? 'glass-depth-outline bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
+                      : 'text-[var(--md-on-surface-variant)] group-hover:bg-[var(--glass-btn-bg)] group-hover:text-[var(--md-on-surface)]'
                   }`}
                 >
-                  <Icon className="w-5 h-5" aria-hidden="true" />
+                  <Icon className="w-4 h-4" aria-hidden="true" />
                 </span>
                 <span
                   className={`text-[11px] tracking-tight whitespace-nowrap ${
@@ -224,7 +218,7 @@ export default function App() {
                       : 'font-medium text-[var(--md-on-surface-variant)]'
                   }`}
                 >
-                  {item.label}
+                  {item.shortLabel}
                 </span>
               </button>
             );
@@ -232,34 +226,21 @@ export default function App() {
         </nav>
       </aside>
 
-      {/* Content Shell (offset by 88px Navigation Rail at >= 600px) */}
-      <div className="flex-1 flex flex-col min-[600px]:pl-[88px]">
-        {/* Solid Compact Collapsing M3 Top App Bar */}
-        <header
-          className={`sticky top-0 z-30 bg-[var(--md-surface)] transition-all duration-200 ${
-            isScrolled ? 'shadow-sm' : ''
-          }`}
-        >
-          <div
-            className={`max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4 transition-[height] duration-200 ${
-              isScrolled ? 'h-[56px]' : 'h-[64px]'
-            }`}
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <a
-                href="#top"
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleSelectNav('itinerary');
-                }}
-                className="font-display text-lg sm:text-xl font-bold tracking-tight text-[var(--md-on-surface)] whitespace-nowrap shrink-0"
-              >
-                IV MCET 2026
-              </a>
-              <span className="hidden sm:inline-block text-xs font-mono-tabular font-medium text-[var(--md-on-surface-variant)] px-2.5 py-1 rounded-full bg-[var(--md-surface-container)] whitespace-nowrap">
-                Dec 16 - 31 · TVC Loop
-              </span>
-            </div>
+      {/* Main Content Shell */}
+      <div className="relative z-10 flex-1 flex flex-col min-[600px]:pl-[86px]">
+        {/* Slim Mobile-First Frosted Top App Bar (<= 54px for 15% mobile sticky cap) */}
+        <header className="sticky top-0 z-30 glass-bar border-b">
+          <div className="max-w-7xl mx-auto px-3.5 sm:px-6 h-[54px] sm:h-[60px] flex items-center justify-between gap-3">
+            <a
+              href="#top"
+              onClick={(e) => {
+                e.preventDefault();
+                handleSelectNav('itinerary');
+              }}
+              className="font-display text-base sm:text-lg font-bold tracking-tight text-[var(--md-on-surface)] whitespace-nowrap shrink-0"
+            >
+              IV MCET 2026
+            </a>
 
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -267,24 +248,21 @@ export default function App() {
                 onClick={cycleTheme}
                 aria-label={`Color theme: ${themeLabel}. Tap to switch theme`}
                 title={`Theme: ${themeLabel} (tap to cycle Dark, Light, System)`}
-                className="min-h-[40px] px-3 sm:px-3.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-semibold hover:bg-[var(--md-surface-container-highest)] transition-colors inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)]"
+                className="min-h-[40px] min-w-[40px] sm:px-3.5 px-2.5 rounded-full glass-btn text-[var(--md-on-surface)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)]"
               >
                 <ThemeIcon className="w-4 h-4 text-[var(--md-primary)]" aria-hidden="true" />
-                <span>{themeLabel}</span>
+                <span className="hidden xs:inline sm:inline">{themeLabel}</span>
               </button>
 
               <PWAInstallButton onOpenTrains={() => handleSelectNav('trains')} />
             </div>
           </div>
-
-          {/* Signature M3 Slim Animated Aurora Gradient Hairline */}
-          <div aria-hidden="true" className="h-[3px] w-full m3-accent-line" />
         </header>
 
-        {/* Main Content Workspace with M3 Fade-Through Transitions */}
+        {/* Main Workspace */}
         <main
           id="top"
-          className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-28 min-[600px]:pb-12"
+          className="flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 pt-4 sm:pt-6 pb-28 min-[600px]:pb-12"
         >
           <AnimatePresence mode="wait">
             <motion.div
@@ -292,8 +270,8 @@ export default function App() {
               initial={{opacity: 0, y: 6}}
               animate={{opacity: 1, y: 0}}
               exit={{opacity: 0, y: -4}}
-              transition={{duration: 0.22, ease: [0.2, 0, 0, 1]}}
-              className="space-y-6"
+              transition={{duration: 0.2, ease: [0.16, 1, 0.3, 1]}}
+              className="space-y-4 sm:space-y-6"
             >
               {activeTab === 'itinerary' && (
                 <>
@@ -371,50 +349,21 @@ export default function App() {
           </AnimatePresence>
         </main>
 
-        {/* Quiet Solid Desktop Footer */}
-        <footer className="hidden min-[600px]:block border-t border-[var(--md-outline-variant)]/40 py-6 mt-auto bg-[var(--md-surface)]">
+        {/* Quiet Frosted Desktop Footer */}
+        <footer className="hidden min-[600px]:block glass-bar border-t py-5 mt-auto">
           <div className="max-w-7xl mx-auto px-6 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--md-on-surface-variant)]">
-            <span>
-              IV MCET 2026 · Dec 16 - Dec 31, 2026 (TVC Closed-Loop Circuit)
-            </span>
-            <span>
-              Weather by Open-Meteo · Map tiles by OpenFreeMap · Live rail status via RailEngine
-            </span>
+            <span>IV MCET 2026 · Dec 16 – Dec 31, 2026 (TVC Closed-Loop Circuit)</span>
+            <span>Open-Meteo · OpenFreeMap · RailEngine</span>
           </div>
         </footer>
       </div>
 
-      {/* Mobile Floating Action Button (FAB) for quick live train / route jump */}
-      {(activeTab === 'itinerary' || activeTab === 'trains') && (
-        <button
-          type="button"
-          onClick={() =>
-            activeTab === 'itinerary'
-              ? handleOpenTrain(currentTrainNumber)
-              : handleOpenMapForTrain(selectedTrainNumber)
-          }
-          className="min-[600px]:hidden fixed right-4 bottom-[86px] z-30 min-h-[52px] px-4 rounded-[18px] bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] m3-elevation-3 font-semibold text-xs inline-flex items-center gap-2 active:scale-[0.97] transition-transform cursor-pointer"
-        >
-          {activeTab === 'itinerary' ? (
-            <>
-              <TrainFront className="w-5 h-5" aria-hidden="true" />
-              <span>Track {currentTrainNumber}</span>
-            </>
-          ) : (
-            <>
-              <Compass className="w-5 h-5" aria-hidden="true" />
-              <span>Route Map</span>
-            </>
-          )}
-        </button>
-      )}
-
-      {/* Mobile Solid M3 Bottom Navigation Bar (< 600px) */}
+      {/* Mobile Floating Frosted Glass Bottom Dock (< 600px, Natural Thumb Reach Zone) */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="min-[600px]:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--md-surface-container)] border-t border-[var(--md-outline-variant)]/40 m3-elevation-2 px-2 pt-2 pb-safe"
+        className="min-[600px]:hidden fixed left-3 right-3 bottom-safe-dock z-40 max-w-md mx-auto rounded-full glass-dock p-1.5"
       >
-        <div className="grid grid-cols-4 items-center">
+        <div className="grid grid-cols-4 items-center gap-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -424,25 +373,15 @@ export default function App() {
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 onClick={() => handleSelectNav(item.id)}
-                className="min-h-[54px] flex flex-col items-center justify-center gap-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--md-primary)] rounded-xl"
+                className={`min-h-[48px] px-1.5 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all duration-150 focus-visible:outline-2 focus-visible:outline-[var(--md-primary)] ${
+                  active
+                    ? 'glass-depth-outline bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
+                    : 'text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)]'
+                }`}
               >
-                <span
-                  className={`w-16 h-8 rounded-full flex items-center justify-center transition-colors ${
-                    active
-                      ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]'
-                      : 'text-[var(--md-on-surface-variant)]'
-                  }`}
-                >
-                  <Icon className="w-5 h-5" aria-hidden="true" />
-                </span>
-                <span
-                  className={`text-[11px] tracking-tight whitespace-nowrap ${
-                    active
-                      ? 'font-semibold text-[var(--md-on-surface)]'
-                      : 'font-medium text-[var(--md-on-surface-variant)]'
-                  }`}
-                >
-                  {item.label}
+                <Icon className="w-[18px] h-[18px]" aria-hidden="true" />
+                <span className="text-[10px] font-semibold tracking-tight leading-none whitespace-nowrap">
+                  {item.shortLabel}
                 </span>
               </button>
             );

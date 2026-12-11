@@ -4,6 +4,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {TRIP_DAYS} from '../data/tripData';
 import {computeLiveTripMoment} from '../utils/tripUtils';
 import {M3Button} from './M3Button';
+import {SheenPillButton} from './ui/sheen-pill-button';
 
 interface LiveTripBannerProps {
   simulatedTimestamp: number | null;
@@ -43,16 +44,16 @@ export function LiveTripBanner({
 
   return (
     <motion.section
-      initial={{opacity: 0, y: 12}}
+      initial={{opacity: 0, y: 8}}
       animate={{opacity: 1, y: 0}}
-      transition={{duration: 0.32, ease: [0.2, 0, 0, 1]}}
+      transition={{duration: 0.25, ease: [0.16, 1, 0.3, 1]}}
       aria-label="Departure Countdown Hero"
-      className="m3-hero-gradient rounded-[28px] p-6 sm:p-8 text-[var(--md-on-hero)]"
+      className="glass-panel-elevated rounded-[26px] sm:rounded-[28px] p-5 sm:p-7 text-[var(--md-on-surface)]"
     >
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-        <div className="space-y-2 min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-[var(--md-on-hero-muted)]">
-            <span className="uppercase tracking-wider">{moment.countdownLabel}</span>
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 sm:gap-6">
+        <div className="space-y-1.5 sm:space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-[var(--md-on-surface-variant)]">
+            <span className="text-[var(--md-primary)] font-semibold">{moment.countdownLabel}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono-tabular">
               Day {moment.activeDay.dayNumber} of 16 ({moment.activeDay.shortDate})
@@ -60,30 +61,30 @@ export function LiveTripBanner({
             {simulatedTimestamp !== null && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="font-semibold text-white">Preview Clock</span>
+                <span className="font-semibold text-[var(--md-primary)]">Preview Clock</span>
               </>
             )}
           </div>
 
-          <h1 className="font-display text-2xl sm:text-3xl lg:text-[32px] font-bold tracking-tight leading-tight text-white">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight leading-tight text-[var(--md-on-surface)]">
             {moment.countdownTargetTitle}
           </h1>
 
-          <p className="text-sm sm:text-base text-[var(--md-on-hero-muted)] max-w-2xl leading-relaxed">
+          <p className="text-sm text-[var(--md-on-surface-variant)] max-w-2xl leading-relaxed">
             {moment.activeDay.chapter} — {moment.activeDay.headline}
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-start sm:items-center gap-5 shrink-0">
+        <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center gap-4 sm:gap-5 shrink-0">
           <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-black/25 flex items-center justify-center shrink-0">
-              <Clock className="w-5 h-5 text-white" aria-hidden="true" />
+            <div className="w-11 h-11 rounded-2xl glass-panel-sub flex items-center justify-center shrink-0">
+              <Clock className="w-5 h-5 text-[var(--md-primary)]" aria-hidden="true" />
             </div>
             <div>
-              <div className="font-mono-tabular text-3xl sm:text-4xl font-bold text-white leading-none tracking-tight">
+              <div className="font-mono-tabular text-3xl sm:text-4xl font-bold text-[var(--md-on-surface)] leading-none tracking-tight">
                 {moment.countdownText}
               </div>
-              <div className="text-xs text-[var(--md-on-hero-muted)] mt-1.5">
+              <div className="text-xs text-[var(--md-on-surface-variant)] mt-1">
                 IST (Asia/Kolkata)
               </div>
             </div>
@@ -91,28 +92,35 @@ export function LiveTripBanner({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {moment.nextTrain ? (
-              <M3Button
-                variant="hero-filled"
+              <SheenPillButton
+                width="auto"
+                height={48}
                 onClick={() => onOpenTrain(moment.nextTrain!.trainNumber)}
+                className="flex-1 sm:flex-initial"
               >
                 <span>Track {moment.nextTrain.trainNumber}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </M3Button>
+              </SheenPillButton>
             ) : (
-              <M3Button variant="hero-filled" onClick={onOpenMap}>
+              <SheenPillButton
+                width="auto"
+                height={48}
+                onClick={onOpenMap}
+                className="flex-1 sm:flex-initial"
+              >
                 <Compass className="w-4 h-4" aria-hidden="true" />
                 <span>View on Map</span>
-              </M3Button>
+              </SheenPillButton>
             )}
 
             {moment.isTrainJourney && (
-              <M3Button variant="hero-tonal" onClick={onOpenMap}>
+              <M3Button variant="tonal" compact onClick={onOpenMap}>
                 <Compass className="w-4 h-4" aria-hidden="true" />
                 <span>Live Map</span>
               </M3Button>
             )}
 
-            <M3Button variant="hero-tonal" onClick={() => setShowSimulator((s) => !s)}>
+            <M3Button variant="tonal" compact onClick={() => setShowSimulator((s) => !s)}>
               {showSimulator ? 'Hide Preview' : 'Preview Date'}
             </M3Button>
           </div>
@@ -120,16 +128,16 @@ export function LiveTripBanner({
       </div>
 
       {showSimulator && (
-        <div className="mt-6 rounded-[20px] bg-black/25 p-4 space-y-3">
+        <div className="mt-5 rounded-[20px] glass-panel-sub p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-medium text-[var(--md-on-hero-muted)]">
-              Simulate any milestone during the December 2026 tour:
+            <p className="text-xs font-medium text-[var(--md-on-surface-variant)]">
+              Preview any milestone during the December 2026 tour:
             </p>
             {simulatedTimestamp !== null && (
               <button
                 type="button"
                 onClick={() => onSimulateTimestamp(null)}
-                className="min-h-[36px] px-3 rounded-full text-xs font-semibold text-white hover:bg-white/10 inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[40px] px-3.5 rounded-full glass-btn text-xs font-semibold text-[var(--md-on-surface)] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Return to live clock</span>
@@ -151,10 +159,10 @@ export function LiveTripBanner({
                     );
                     if (matchedDayIdx >= 0) onJumpToDay(matchedDayIdx);
                   }}
-                  className={`min-h-[40px] px-4 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[44px] px-4 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
                     isSelected
-                      ? 'bg-white text-[#231400]'
-                      : 'bg-black/30 text-white hover:bg-black/45'
+                      ? 'glass-depth-outline bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
+                      : 'glass-btn text-[var(--md-on-surface)]'
                   }`}
                 >
                   {preset.label}
@@ -165,7 +173,7 @@ export function LiveTripBanner({
               <button
                 type="button"
                 onClick={() => onJumpToDay(activeDayIndex)}
-                className="min-h-[40px] px-4 py-1.5 rounded-full text-xs font-semibold text-[var(--md-on-hero-muted)] hover:text-white hover:bg-white/10 cursor-pointer"
+                className="min-h-[44px] px-4 py-1.5 rounded-full glass-btn text-xs font-semibold text-[var(--md-primary)] cursor-pointer"
               >
                 Focus Active Day
               </button>

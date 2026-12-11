@@ -3,226 +3,235 @@
 @import "maplibre-gl/dist/maplibre-gl.css";
 
 /* ============================================================================
-   Material Design 3 (Material You) Tonal Color System
-   Seed: Deep Saffron-Amber · Secondary: Teal · Tertiary: Indigo/Violet
-   Solid opaque tonal surfaces only — zero backdrop-blur or transparency glass.
+   IV MCET 2026 — Calm Frosted Glass & Depth-Outline Design System
+   Supports both Light Frosted Mist (:root) and Dark Smoked Frosted (.dark)
+   Tuned for mobile legibility over full-bleed day-by-day scenic photography.
    ============================================================================ */
 
 :root {
-  /* Light Theme — Warm Off-White Surface Ramp */
-  --md-surface: #faf7f2;
-  --md-surface-dim: #e7e1d8;
-  --md-surface-container-lowest: #ffffff;
-  --md-surface-container-low: #f4efe8;
-  --md-surface-container: #ede7de;
-  --md-surface-container-high: #e4ddd3;
-  --md-surface-container-highest: #dbd3c7;
+  /* Light Frosted Mist Theme */
+  --glass-canvas: #eef1f5;
+  --glass-surface: rgba(255, 255, 255, 0.72);
+  --glass-surface-elevated: rgba(255, 255, 255, 0.82);
+  --glass-surface-sub: rgba(255, 255, 255, 0.56);
+  --glass-surface-hover: rgba(255, 255, 255, 0.86);
+  --glass-bar-bg: rgba(250, 252, 255, 0.78);
+  --glass-dock-bg: rgba(252, 253, 255, 0.84);
+  --glass-btn-bg: rgba(255, 255, 255, 0.64);
+  --glass-btn-hover: rgba(255, 255, 255, 0.84);
+  --glass-input-bg: rgba(255, 255, 255, 0.76);
 
-  --md-on-surface: #1b1c1f;
-  --md-on-surface-variant: #4a4c54;
-  --md-outline: #767881;
-  --md-outline-variant: #cbc5bb;
+  /* Depth Outline Tokens (Light) */
+  --depth-border: rgba(22, 28, 42, 0.14);
+  --depth-border-strong: rgba(22, 28, 42, 0.22);
+  --depth-highlight: rgba(255, 255, 255, 0.92);
+  --depth-lowlight: rgba(22, 28, 42, 0.06);
+  --depth-shadow: rgba(15, 23, 42, 0.12);
 
-  /* Primary: Deep Saffron-Amber */
-  --md-primary: #8a4f00;
+  /* Adaptive Photo Veil (Light — softens bright sunset/snow peaks) */
+  --veil-top: rgba(242, 245, 250, 0.52);
+  --veil-mid: rgba(244, 247, 252, 0.42);
+  --veil-bottom: rgba(238, 242, 248, 0.68);
+
+  /* Typography & Semantic Tokens (Light — WCAG AA >= 4.5:1) */
+  --md-surface: rgba(255, 255, 255, 0.72);
+  --md-surface-dim: rgba(240, 243, 248, 0.78);
+  --md-surface-container-lowest: rgba(255, 255, 255, 0.84);
+  --md-surface-container-low: rgba(255, 255, 255, 0.58);
+  --md-surface-container: rgba(255, 255, 255, 0.72);
+  --md-surface-container-high: rgba(255, 255, 255, 0.60);
+  --md-surface-container-highest: rgba(255, 255, 255, 0.80);
+
+  --md-on-surface: #141821;
+  --md-on-surface-variant: #444d5e;
+  --md-outline: rgba(24, 32, 48, 0.24);
+  --md-outline-variant: rgba(24, 32, 48, 0.13);
+
+  /* Calm Restrained Accents */
+  --glass-accent: #9a540c;
+  --md-primary: #9a540c;
   --md-on-primary: #ffffff;
-  --md-primary-container: #ffddb0;
-  --md-on-primary-container: #2c1600;
+  --md-primary-container: rgba(255, 234, 206, 0.86);
+  --md-on-primary-container: #331900;
 
-  /* Secondary: Teal */
-  --md-secondary: #006a63;
+  --md-secondary: #0b6b63;
   --md-on-secondary: #ffffff;
-  --md-secondary-container: #b0efe7;
-  --md-on-secondary-container: #00201e;
+  --md-secondary-container: rgba(206, 244, 238, 0.84);
+  --md-on-secondary-container: #042824;
 
-  /* Tertiary: Indigo/Violet */
-  --md-tertiary: #5242a3;
+  --md-tertiary: #4e429c;
   --md-on-tertiary: #ffffff;
-  --md-tertiary-container: #e4dfff;
-  --md-on-tertiary-container: #1a0d54;
+  --md-tertiary-container: rgba(232, 228, 255, 0.84);
+  --md-on-tertiary-container: #1f1459;
 
-  /* Semantic & Condition Tonal Containers */
-  --md-error: #ba1a1a;
+  /* Semantic Frosted Containers (Light) */
+  --md-error: #b3261e;
   --md-on-error: #ffffff;
-  --md-error-container: #ffdad6;
-  --md-on-error-container: #410002;
-  --md-amber-container: #fde3be;
-  --md-on-amber-container: #381f00;
-  --md-weather-warm: #f6e7d4;
-  --md-on-weather-warm: #362000;
-  --md-weather-cool: #dceaf7;
-  --md-on-weather-cool: #0b2940;
-  --md-ontime: #0c6b47;
+  --md-error-container: rgba(255, 224, 220, 0.84);
+  --md-on-error-container: #4a0b07;
+  --md-amber-container: rgba(255, 238, 210, 0.84);
+  --md-on-amber-container: #3d2100;
+  --md-weather-warm: rgba(255, 245, 232, 0.76);
+  --md-on-weather-warm: #2c1a05;
+  --md-weather-cool: rgba(232, 244, 255, 0.76);
+  --md-on-weather-cool: #0c263b;
+  --md-ontime: #0d6e49;
 
-  /* Moving Aurora Gradient Stops (Rich solid stops ensuring AA contrast for white text) */
-  --md-grad-1: #9f5208;
-  --md-grad-2: #a83c3c;
-  --md-grad-3: #4b3896;
-  --md-grad-4: #0e6664;
-  --md-on-hero: #ffffff;
-  --md-on-hero-muted: #f2e8df;
-  --md-hero-btn-bg: #ffffff;
-  --md-hero-btn-fg: #2b1700;
-  --md-hero-tonal-bg: #3b2439;
-  --md-hero-tonal-fg: #ffffff;
+  --md-on-hero: #141821;
+  --md-on-hero-muted: #3d4657;
 }
 
 .dark {
-  /* Dark Theme — Rich Near-Black with Subtle Warm-Blue Tint */
-  --md-surface: #10131a;
-  --md-surface-dim: #0c0f15;
-  --md-surface-container-lowest: #0a0c12;
-  --md-surface-container-low: #161a23;
-  --md-surface-container: #1c212c;
-  --md-surface-container-high: #252b39;
-  --md-surface-container-highest: #2f3647;
+  /* Dark Smoked Frosted Glass Theme (Default — Easy on the Eyes) */
+  --glass-canvas: #0b0f17;
+  --glass-surface: rgba(15, 20, 30, 0.64);
+  --glass-surface-elevated: rgba(20, 26, 39, 0.76);
+  --glass-surface-sub: rgba(12, 16, 25, 0.50);
+  --glass-surface-hover: rgba(28, 36, 52, 0.72);
+  --glass-bar-bg: rgba(12, 17, 26, 0.74);
+  --glass-dock-bg: rgba(14, 19, 30, 0.80);
+  --glass-btn-bg: rgba(255, 255, 255, 0.09);
+  --glass-btn-hover: rgba(255, 255, 255, 0.16);
+  --glass-input-bg: rgba(10, 14, 22, 0.58);
 
-  --md-on-surface: #eceff5;
-  --md-on-surface-variant: #b6bfd0;
-  --md-outline: #858fa3;
-  --md-outline-variant: #374054;
+  /* Depth Outline Tokens (Dark) */
+  --depth-border: rgba(255, 255, 255, 0.14);
+  --depth-border-strong: rgba(255, 255, 255, 0.24);
+  --depth-highlight: rgba(255, 255, 255, 0.22);
+  --depth-lowlight: rgba(0, 0, 0, 0.45);
+  --depth-shadow: rgba(0, 0, 0, 0.42);
 
-  /* Primary: Saffron-Amber */
-  --md-primary: #f7b854;
-  --md-on-primary: #3b2200;
-  --md-primary-container: #5c3800;
-  --md-on-primary-container: #ffdfb2;
+  /* Adaptive Photo Veil (Dark — smoked low-glare atmospheric scrim) */
+  --veil-top: rgba(8, 12, 20, 0.54);
+  --veil-mid: rgba(9, 13, 22, 0.44);
+  --veil-bottom: rgba(7, 10, 18, 0.72);
 
-  /* Secondary: Teal */
-  --md-secondary: #5fd6ca;
-  --md-on-secondary: #003733;
-  --md-secondary-container: #0f4f4a;
-  --md-on-secondary-container: #b5f3ec;
+  /* Typography & Semantic Tokens (Dark — Optical Compensation) */
+  --md-surface: rgba(15, 20, 30, 0.64);
+  --md-surface-dim: rgba(10, 14, 22, 0.72);
+  --md-surface-container-lowest: rgba(10, 13, 20, 0.56);
+  --md-surface-container-low: rgba(14, 19, 29, 0.56);
+  --md-surface-container: rgba(16, 21, 32, 0.64);
+  --md-surface-container-high: rgba(24, 31, 46, 0.62);
+  --md-surface-container-highest: rgba(34, 43, 62, 0.72);
 
-  /* Tertiary: Indigo/Violet */
-  --md-tertiary: #c5b9ff;
-  --md-on-tertiary: #2c1e66;
-  --md-tertiary-container: #41337e;
-  --md-on-tertiary-container: #e6e0ff;
+  --md-on-surface: #f2f5fa;
+  --md-on-surface-variant: #c2cad9;
+  --md-outline: rgba(255, 255, 255, 0.22);
+  --md-outline-variant: rgba(255, 255, 255, 0.13);
 
-  /* Semantic & Condition Tonal Containers */
+  /* Soft Warm-Amber Accent */
+  --glass-accent: #f3bc67;
+  --md-primary: #f3bc67;
+  --md-on-primary: #2a1800;
+  --md-primary-container: rgba(243, 188, 103, 0.22);
+  --md-on-primary-container: #ffebcc;
+
+  --md-secondary: #6bd9ce;
+  --md-on-secondary: #032c28;
+  --md-secondary-container: rgba(107, 217, 206, 0.20);
+  --md-on-secondary-container: #d8faf6;
+
+  --md-tertiary: #c9bfff;
+  --md-on-tertiary: #221657;
+  --md-tertiary-container: rgba(145, 130, 235, 0.24);
+  --md-on-tertiary-container: #eeeaff;
+
+  /* Semantic Frosted Containers (Dark) */
   --md-error: #ffb4ab;
-  --md-on-error: #690005;
-  --md-error-container: #93000a;
-  --md-on-error-container: #ffdad6;
-  --md-amber-container: #432b09;
-  --md-on-amber-container: #ffe0b5;
-  --md-weather-warm: #292016;
-  --md-on-weather-warm: #ffe1ba;
-  --md-weather-cool: #152333;
-  --md-on-weather-cool: #cde7ff;
-  --md-ontime: #5ee2a8;
+  --md-on-error: #5c0609;
+  --md-error-container: rgba(155, 34, 38, 0.36);
+  --md-on-error-container: #ffe2de;
+  --md-amber-container: rgba(180, 112, 22, 0.28);
+  --md-on-amber-container: #ffe9c8;
+  --md-weather-warm: rgba(42, 30, 20, 0.64);
+  --md-on-weather-warm: #ffebd2;
+  --md-weather-cool: rgba(18, 32, 48, 0.64);
+  --md-on-weather-cool: #dcf0ff;
+  --md-ontime: #6ce6b2;
 
-  /* Moving Aurora Gradient Stops (Deep Sunset Amber -> Coral -> Violet -> Teal) */
-  --md-grad-1: #6b3806;
-  --md-grad-2: #6f2732;
-  --md-grad-3: #36276e;
-  --md-grad-4: #0e4a4c;
-  --md-on-hero: #ffffff;
-  --md-on-hero-muted: #e6dfd8;
-  --md-hero-btn-bg: #ffddb0;
-  --md-hero-btn-fg: #2c1600;
-  --md-hero-tonal-bg: #261e36;
-  --md-hero-tonal-fg: #f4f1ff;
+  --md-on-hero: #f6f8fc;
+  --md-on-hero-muted: #cfd7e6;
 }
 
 /* ============================================================================
-   Per-Day Dynamic Accent Shifts (Material You Subtle Primary/Container Shift)
+   Per-Day Subtle Regional Accent Shifts (Restrained 10% Focal Budget)
    ============================================================================ */
 
-/* Agra — Warm Sandstone */
 [data-day-accent="agra"] {
-  --md-primary: #98421b;
-  --md-primary-container: #ffdbcc;
-  --md-on-primary-container: #351000;
-  --md-grad-1: #94411d;
-  --md-grad-2: #8c3142;
+  --glass-accent: #9e4722;
+  --md-primary: #9e4722;
+  --md-primary-container: rgba(255, 224, 208, 0.85);
+  --md-on-primary-container: #381202;
 }
 .dark [data-day-accent="agra"] {
-  --md-primary: #f6a982;
-  --md-on-primary: #451803;
-  --md-primary-container: #69290c;
-  --md-on-primary-container: #ffdbcc;
-  --md-grad-1: #682b12;
-  --md-grad-2: #632437;
+  --glass-accent: #f3ad88;
+  --md-primary: #f3ad88;
+  --md-primary-container: rgba(243, 173, 136, 0.22);
+  --md-on-primary-container: #ffe5d8;
 }
 
-/* Jaisalmer — Desert Gold */
 [data-day-accent="jaisalmer"] {
-  --md-primary: #825800;
-  --md-primary-container: #ffdfa0;
-  --md-on-primary-container: #291900;
-  --md-grad-1: #8f5c05;
-  --md-grad-2: #a04528;
+  --glass-accent: #8c6006;
+  --md-primary: #8c6006;
+  --md-primary-container: rgba(255, 235, 190, 0.85);
+  --md-on-primary-container: #2e1d00;
 }
 .dark [data-day-accent="jaisalmer"] {
-  --md-primary: #f5c459;
-  --md-on-primary: #3b2600;
-  --md-primary-container: #5a3c00;
-  --md-on-primary-container: #ffdfa0;
-  --md-grad-1: #644104;
-  --md-grad-2: #6b2e1b;
+  --glass-accent: #f4c868;
+  --md-primary: #f4c868;
+  --md-primary-container: rgba(244, 200, 104, 0.22);
+  --md-on-primary-container: #fff0cc;
 }
 
-/* Manali & Dharamshala/Triund — Cool Mountain Blue-Green */
 [data-day-accent="manali"],
 [data-day-accent="triund"] {
-  --md-primary: #006678;
-  --md-primary-container: #beeaf5;
-  --md-on-primary-container: #001f26;
-  --md-grad-1: #0b586b;
-  --md-grad-2: #2b4a80;
-  --md-grad-3: #453985;
-  --md-grad-4: #0e635b;
+  --glass-accent: #0d687a;
+  --md-primary: #0d687a;
+  --md-primary-container: rgba(206, 240, 248, 0.85);
+  --md-on-primary-container: #02242c;
 }
 .dark [data-day-accent="manali"],
 .dark [data-day-accent="triund"] {
-  --md-primary: #6dd4e6;
-  --md-on-primary: #003640;
-  --md-primary-container: #004e5c;
-  --md-on-primary-container: #beeaf5;
-  --md-grad-1: #0c4454;
-  --md-grad-2: #1c3663;
-  --md-grad-3: #332968;
-  --md-grad-4: #0d4a48;
+  --glass-accent: #7ad7e8;
+  --md-primary: #7ad7e8;
+  --md-primary-container: rgba(122, 215, 232, 0.20);
+  --md-on-primary-container: #dbf7fc;
 }
 
-/* Goa — Sea Teal */
 [data-day-accent="goa"] {
-  --md-primary: #006b5c;
-  --md-primary-container: #a8f2e1;
-  --md-on-primary-container: #00201a;
-  --md-grad-1: #0b6357;
-  --md-grad-2: #8c4b1e;
-  --md-grad-3: #423982;
-  --md-grad-4: #0b5a6e;
+  --glass-accent: #0b6e60;
+  --md-primary: #0b6e60;
+  --md-primary-container: rgba(200, 245, 234, 0.85);
+  --md-on-primary-container: #02241e;
 }
 .dark [data-day-accent="goa"] {
-  --md-primary: #57dbc5;
-  --md-on-primary: #00382f;
-  --md-primary-container: #005145;
-  --md-on-primary-container: #a8f2e1;
-  --md-grad-1: #0b4940;
-  --md-grad-2: #5d3217;
-  --md-grad-3: #302866;
-  --md-grad-4: #0b4454;
+  --glass-accent: #68decb;
+  --md-primary: #68decb;
+  --md-primary-container: rgba(104, 222, 203, 0.20);
+  --md-on-primary-container: #d8faf4;
 }
 
 /* ============================================================================
-   Base Typography & Material 3 Type Scale
+   Base Typography & Mobile Ergonomics
    ============================================================================ */
 
 @layer base {
   html,
   body {
-    background-color: var(--md-surface);
+    background-color: var(--glass-canvas);
     color: var(--md-on-surface);
     font-family: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
     min-height: 100%;
     overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
     transition:
-      background-color 240ms cubic-bezier(0.2, 0, 0, 1),
-      color 240ms cubic-bezier(0.2, 0, 0, 1);
+      background-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
   }
 
   h1,
@@ -240,111 +249,132 @@
 }
 
 /* ============================================================================
-   Moving Aurora Gradient (Strict Selective Placement)
-   Slow 30s loop, automatically paused when tab hidden or reduced motion enabled
+   Frosted Glass Surfaces & Tactile Depth Outlines
    ============================================================================ */
 
-@keyframes m3-aurora-shift {
-  0% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: 0% 50%;
-  }
-}
-
-.m3-hero-gradient {
+.glass-backdrop-veil {
   background: linear-gradient(
-    125deg,
-    var(--md-grad-1) 0%,
-    var(--md-grad-2) 34%,
-    var(--md-grad-3) 68%,
-    var(--md-grad-4) 100%
+    180deg,
+    var(--veil-top) 0%,
+    var(--veil-mid) 46%,
+    var(--veil-bottom) 100%
   );
-  background-size: 260% 260%;
-  animation: m3-aurora-shift 30s ease-in-out infinite;
 }
 
-.m3-accent-line {
-  background: linear-gradient(
-    90deg,
-    var(--md-primary) 0%,
-    var(--md-tertiary) 35%,
-    var(--md-secondary) 70%,
-    var(--md-primary) 100%
-  );
-  background-size: 240% 100%;
-  animation: m3-aurora-shift 24s linear infinite;
+.glass-panel {
+  background-color: var(--glass-surface);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid var(--depth-border);
+  box-shadow:
+    inset 0 1px 0 var(--depth-highlight),
+    inset 0 -1px 0 var(--depth-lowlight),
+    0 12px 32px -10px var(--depth-shadow);
 }
 
-.m3-chip-gradient-bar {
-  background: linear-gradient(
-    90deg,
-    var(--md-primary),
-    var(--md-tertiary),
-    var(--md-secondary),
-    var(--md-primary)
-  );
-  background-size: 240% 100%;
-  animation: m3-aurora-shift 22s linear infinite;
+.glass-panel-elevated {
+  background-color: var(--glass-surface-elevated);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  border: 1px solid var(--depth-border-strong);
+  box-shadow:
+    inset 0 1px 0 var(--depth-highlight),
+    inset 0 -1px 0 var(--depth-lowlight),
+    0 16px 36px -10px var(--depth-shadow);
 }
 
-.m3-primary-cta-ring {
-  background: linear-gradient(
-    120deg,
-    var(--md-primary),
-    var(--md-tertiary),
-    var(--md-secondary)
-  );
-  background-size: 220% 220%;
-  animation: m3-aurora-shift 26s ease-in-out infinite;
+.glass-panel-sub {
+  background-color: var(--glass-surface-sub);
+  backdrop-filter: blur(12px) saturate(125%);
+  -webkit-backdrop-filter: blur(12px) saturate(125%);
+  border: 1px solid var(--depth-border);
+  box-shadow:
+    inset 0 1px 0 var(--depth-highlight),
+    inset 0 -1px 0 var(--depth-lowlight);
 }
 
-[data-tab-hidden="true"] .m3-hero-gradient,
-[data-tab-hidden="true"] .m3-accent-line,
-[data-tab-hidden="true"] .m3-chip-gradient-bar,
-[data-tab-hidden="true"] .m3-primary-cta-ring {
-  animation-play-state: paused !important;
+.glass-bar {
+  background-color: var(--glass-bar-bg);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border-color: var(--depth-border);
+  box-shadow:
+    inset 0 -1px 0 var(--depth-lowlight),
+    0 6px 20px -8px var(--depth-shadow);
 }
 
-/* ============================================================================
-   Material 3 Elevation Shadows (Floating Elements Only) & Ripple Effect
-   ============================================================================ */
+.glass-dock {
+  background-color: var(--glass-dock-bg);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  border: 1px solid var(--depth-border-strong);
+  box-shadow:
+    inset 0 1px 0 var(--depth-highlight),
+    inset 0 -1px 0 var(--depth-lowlight),
+    0 14px 34px -6px var(--depth-shadow);
+}
 
+.glass-depth-outline {
+  border: 1px solid var(--depth-border);
+  box-shadow:
+    inset 0 1px 0 var(--depth-highlight),
+    inset 0 -1px 0 var(--depth-lowlight);
+}
+
+.glass-btn {
+  background-color: var(--glass-btn-bg);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  border: 1px solid var(--depth-border);
+  box-shadow:
+    inset 0 1px 0 var(--depth-highlight),
+    inset 0 -1px 0 var(--depth-lowlight),
+    0 4px 12px -4px var(--depth-shadow);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-btn:hover {
+  background-color: var(--glass-btn-hover);
+  border-color: var(--depth-border-strong);
+}
+
+.glass-btn:active {
+  transform: scale(0.98);
+}
+
+.glass-input {
+  background-color: var(--glass-input-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--depth-border);
+  box-shadow:
+    inset 0 1px 2px var(--depth-lowlight),
+    0 1px 0 var(--depth-highlight);
+}
+
+.glass-input:focus {
+  border-color: var(--md-primary);
+  outline: none;
+}
+
+/* Elevation Helpers */
 .m3-elevation-2 {
   box-shadow:
-    0 2px 6px 2px rgba(0, 0, 0, 0.14),
-    0 1px 2px 0 rgba(0, 0, 0, 0.22);
+    inset 0 1px 0 var(--depth-highlight),
+    0 8px 20px -6px var(--depth-shadow);
 }
 
 .m3-elevation-3 {
   box-shadow:
-    0 6px 14px 3px rgba(0, 0, 0, 0.18),
-    0 2px 4px 0 rgba(0, 0, 0, 0.24);
+    inset 0 1px 0 var(--depth-highlight),
+    0 14px 32px -6px var(--depth-shadow);
 }
 
-@keyframes m3-ripple-expand {
-  0% {
-    transform: scale(0);
-    opacity: 0.26;
-  }
-  100% {
-    transform: scale(2.6);
-    opacity: 0;
-  }
-}
-
-.m3-ripple-dot {
-  position: absolute;
-  border-radius: 9999px;
-  pointer-events: none;
-  background-color: currentColor;
-  animation: m3-ripple-expand 480ms cubic-bezier(0.2, 0, 0, 1) forwards;
-}
-
+/* Live Train Beacon Pulse (real telemetry only) */
 @keyframes m3-live-beacon {
   0% {
     transform: scale(1);
@@ -368,28 +398,38 @@
   animation-play-state: paused !important;
 }
 
-/* Safe area helper */
+/* Safe area helpers */
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-/* Solid Material 3 MapLibre Controls */
+.bottom-safe-dock {
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Frosted Depth-Outlined MapLibre Controls */
 .maplibregl-ctrl-group {
-  background: var(--md-surface-container-high) !important;
-  border: 1px solid var(--md-outline-variant) !important;
+  background: var(--glass-bar-bg) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border: 1px solid var(--depth-border-strong) !important;
   border-radius: 16px !important;
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2) !important;
+  box-shadow:
+    inset 0 1px 0 var(--depth-highlight),
+    0 6px 18px -4px var(--depth-shadow) !important;
 }
 
 .dark .maplibregl-ctrl-group button {
-  filter: invert(0.9);
+  filter: invert(0.92);
 }
 
 .maplibregl-ctrl-attrib {
-  background: var(--md-surface-container) !important;
+  background: var(--glass-bar-bg) !important;
+  backdrop-filter: blur(12px) !important;
   color: var(--md-on-surface-variant) !important;
   font-size: 10px !important;
+  border-top-left-radius: 10px;
 }
 
 .maplibregl-ctrl-attrib a {
@@ -405,13 +445,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .m3-hero-gradient,
-  .m3-accent-line,
-  .m3-chip-gradient-bar,
-  .m3-primary-cta-ring {
-    animation: none !important;
-  }
-
   *,
   *::before,
   *::after {

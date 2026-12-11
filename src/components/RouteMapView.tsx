@@ -19,6 +19,7 @@ import {HOTELS, ROAD_SEGMENTS, TRAIN_LEGS, TRIP_DAYS} from '../data/tripData';
 import type {TrainStatusSnapshot, WeatherLocationId, WeatherSnapshot} from '../types/trip';
 import {describeWeatherCode, formatRelativeAge} from '../utils/tripUtils';
 import {M3Button} from './M3Button';
+import {SheenPillButton} from './ui/sheen-pill-button';
 
 maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs');
 
@@ -121,8 +122,6 @@ export function RouteMapView({
   const [selectedPin, setSelectedPin] = useState<SelectedPin | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
-  // Live train tracking activates automatically during scheduled train journeys,
-  // or when the user enables live train tracking manually on the map.
   const liveTrackingActive = isTrainJourney || manualLiveTrack;
   const trackedTrainNumber =
     isTrainJourney && activeTrainNumber
@@ -139,7 +138,7 @@ export function RouteMapView({
   const trackedLoading = Boolean(loadingTrainMap[trackedTrainNumber]);
   const liveLocation = liveTrackingActive ? trackedStatus?.liveLocation ?? null : null;
 
-  // Auto-fetch & poll live train location every 3 minutes (matching server cache TTL) when active
+  // Poll live train location every 3 minutes (matching server cache TTL) when active
   useEffect(() => {
     if (!liveTrackingActive) {
       lastAutoFetchedTrainRef.current = null;
@@ -160,7 +159,6 @@ export function RouteMapView({
     return () => window.clearInterval(timer);
   }, [liveTrackingActive, trackedTrainNumber, onFetchTrainStatus]);
 
-  // Sync OpenFreeMap vector basemap style cleanly with Light/Dark M3 theme
   const basemapStyleName = isDark
     ? basemapVariant === 'default'
       ? 'dark'
@@ -204,7 +202,6 @@ export function RouteMapView({
     return Array.from(map.values());
   }, []);
 
-  // Compute exactly which rail legs and road segments should be visible for the chosen routeMode
   const activeRouteSpec = useMemo(() => {
     if (routeMode === 'none') {
       return {
@@ -287,9 +284,9 @@ export function RouteMapView({
         },
       }));
 
-      const railColor = isDark ? '#F7B854' : '#B45309';
-      const railActiveColor = isDark ? '#FFE0A3' : '#8A4F00';
-      const roadColor = isDark ? '#5FD6CA' : '#006A63';
+      const railColor = isDark ? '#F3BC67' : '#9A540C';
+      const railActiveColor = isDark ? '#FFE3B0' : '#7A3E00';
+      const roadColor = isDark ? '#6BD9CE' : '#0B6B63';
 
       if (!map.getSource('rail-routes')) {
         map.addSource('rail-routes', {
@@ -329,7 +326,7 @@ export function RouteMapView({
           paint: {
             'line-color': railColor,
             'line-width': 8,
-            'line-opacity': isDark ? 0.2 : 0.16,
+            'line-opacity': isDark ? 0.22 : 0.16,
           },
         });
       }
@@ -366,7 +363,6 @@ export function RouteMapView({
     [isDark],
   );
 
-  // Initialize MapLibre GL map
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
@@ -406,7 +402,6 @@ export function RouteMapView({
     };
   }, [basemapStyleName, addGeoJsonLayers]);
 
-  // Synchronize route line filters & visibility cleanly
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -447,7 +442,6 @@ export function RouteMapView({
     }
   }, [activeRouteSpec, mapReady]);
 
-  // Render interactive solid M3 station & hotel markers
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -462,8 +456,8 @@ export function RouteMapView({
         el.type = 'button';
         el.ariaLabel = `${st.name} Railway Station (${st.code})`;
         el.className = isHighlighted
-          ? 'px-2.5 py-1 rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)] font-mono-tabular text-[11px] font-bold shadow-md hover:scale-105 transition-transform cursor-pointer border-2 border-[var(--md-surface)]'
-          : 'px-2 py-0.5 rounded-full bg-[var(--md-surface-container-highest)] text-[var(--md-on-surface)] font-mono-tabular text-[11px] font-semibold shadow-sm hover:bg-[var(--md-primary-container)] hover:text-[var(--md-on-primary-container)] transition-colors cursor-pointer border border-[var(--md-outline-variant)]';
+          ? 'px-2.5 py-1 rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)] font-mono-tabular text-[11px] font-bold shadow-md hover:scale-105 transition-transform cursor-pointer border-2 border-white/80 dark:border-slate-950/90'
+          : 'px-2 py-0.5 rounded-full bg-white/90 dark:bg-slate-900/90 text-slate-900 dark:text-slate-100 font-mono-tabular text-[11px] font-semibold shadow-sm hover:scale-105 transition-transform cursor-pointer border border-black/15 dark:border-white/25';
         el.textContent = st.code;
 
         el.addEventListener('click', () => {
@@ -494,7 +488,7 @@ export function RouteMapView({
         el.type = 'button';
         el.ariaLabel = `${hotel.name}, ${hotel.city}`;
         el.className =
-          'w-4 h-4 rounded-full bg-[var(--md-secondary)] border-2 border-[var(--md-surface)] shadow-md hover:scale-125 transition-transform cursor-pointer';
+          'w-4 h-4 rounded-full bg-[var(--md-secondary)] border-2 border-white dark:border-slate-950 shadow-md hover:scale-125 transition-transform cursor-pointer';
 
         el.addEventListener('click', () => {
           setSelectedPin({
@@ -517,7 +511,6 @@ export function RouteMapView({
     }
   }, [showStations, showHotels, activeRouteSpec.railNumbers, mapReady, uniqueStations]);
 
-  // Render Live Train Location Beacon on MapLibre whenever real GPS or station coords exist
   useEffect(() => {
     const map = mapRef.current;
     liveMarkerRef.current?.remove();
@@ -529,7 +522,8 @@ export function RouteMapView({
     const wrapper = document.createElement('button');
     wrapper.type = 'button';
     wrapper.ariaLabel = `Live position of train ${trackedTrainNumber} ${trackedLeg.name}`;
-    wrapper.className = 'relative flex items-center justify-center cursor-pointer group focus:outline-none';
+    wrapper.className =
+      'relative flex items-center justify-center cursor-pointer group focus:outline-none';
 
     const pulseRing = document.createElement('span');
     pulseRing.className =
@@ -538,7 +532,7 @@ export function RouteMapView({
 
     const badge = document.createElement('span');
     badge.className =
-      'relative z-10 px-3 py-1.5 rounded-full bg-[var(--md-tertiary)] text-[var(--md-on-tertiary)] border-2 border-[var(--md-surface)] font-mono-tabular text-[11px] font-bold shadow-lg flex items-center gap-1.5 whitespace-nowrap group-hover:scale-105 transition-transform';
+      'relative z-10 px-3 py-1.5 rounded-full bg-[var(--md-tertiary)] text-[var(--md-on-tertiary)] border-2 border-white dark:border-slate-950 font-mono-tabular text-[11px] font-bold shadow-lg flex items-center gap-1.5 whitespace-nowrap group-hover:scale-105 transition-transform';
 
     const dot = document.createElement('span');
     dot.className = 'w-2 h-2 rounded-full bg-current shrink-0';
@@ -590,7 +584,6 @@ export function RouteMapView({
     };
   }, [mapReady, liveTrackingActive, liveLocation, trackedTrainNumber, trackedLeg.name, trackedStatus]);
 
-  // Fit bounds automatically when focusing a specific route or external coords
   const fitCoordsList = useCallback((coordsList: [number, number][]) => {
     const map = mapRef.current;
     if (!map || coordsList.length === 0) return;
@@ -600,7 +593,7 @@ export function RouteMapView({
     }
     const bounds = new maplibregl.LngLatBounds();
     coordsList.forEach((c) => bounds.extend(c));
-    map.fitBounds(bounds, {padding: 68, duration: 850, maxZoom: 10.5});
+    map.fitBounds(bounds, {padding: 64, duration: 850, maxZoom: 10.5});
   }, []);
 
   useEffect(() => {
@@ -693,12 +686,12 @@ export function RouteMapView({
     : null;
 
   return (
-    <div className="space-y-5">
-      {/* Live Train Location Tracking Banner (auto-active during train journeys, or manually enabled) */}
+    <div className="space-y-4 sm:space-y-5">
+      {/* Live Train Location Tracking Frosted Banner */}
       {liveTrackingActive && (
         <section
           aria-label="Live train location tracker"
-          className="rounded-[28px] bg-[var(--md-tertiary-container)] text-[var(--md-on-tertiary-container)] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+          className="rounded-[26px] sm:rounded-[28px] glass-panel-elevated bg-[var(--md-tertiary-container)] text-[var(--md-on-tertiary-container)] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
         >
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -709,19 +702,17 @@ export function RouteMapView({
                   : `Live Train Location Preview (${trackedTrainNumber})`}
               </span>
               {trackedStatus?.freshness?.state && (
-                <span className="px-2.5 py-0.5 rounded-full bg-[var(--md-surface)] text-[var(--md-on-surface)] font-mono-tabular text-[11px] font-bold">
-                  {trackedStatus.freshness.state}
+                <span className="font-mono-tabular text-[11px] opacity-85">
+                  · {trackedStatus.freshness.state}
                 </span>
               )}
               {trackedStatus?.confidence && (
-                <span className="px-2.5 py-0.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] font-mono-tabular text-[11px]">
-                  {trackedStatus.confidence} confidence
+                <span className="font-mono-tabular text-[11px] opacity-80">
+                  · {trackedStatus.confidence}
                 </span>
               )}
               {trackedStatus?.envelopeStatus === 'STALE_DATA' && (
-                <span className="px-2.5 py-0.5 rounded-full bg-[var(--md-amber-container)] text-[var(--md-on-amber-container)] font-mono-tabular text-[11px] font-semibold">
-                  STALE DATA
-                </span>
+                <span className="font-mono-tabular text-[11px] font-bold">· STALE DATA</span>
               )}
             </div>
 
@@ -762,10 +753,10 @@ export function RouteMapView({
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {liveLocation && (
-              <M3Button variant="filled" compact onClick={handleCenterOnLiveTrain}>
+              <SheenPillButton width="auto" height={44} onClick={handleCenterOnLiveTrain}>
                 <Crosshair className="w-4 h-4" aria-hidden="true" />
                 <span>Center on Train</span>
-              </M3Button>
+              </SheenPillButton>
             )}
             <M3Button
               variant="tonal"
@@ -784,7 +775,7 @@ export function RouteMapView({
                 type="button"
                 onClick={() => setManualLiveTrack(false)}
                 aria-label="Hide live train preview"
-                className="min-h-[40px] px-3 rounded-full bg-[var(--md-surface)]/80 text-[var(--md-on-surface)] text-xs font-semibold hover:bg-[var(--md-surface)] cursor-pointer"
+                className="min-h-[44px] px-3.5 rounded-full glass-btn text-xs font-semibold cursor-pointer"
               >
                 Hide
               </button>
@@ -793,8 +784,8 @@ export function RouteMapView({
         </section>
       )}
 
-      {/* Solid M3 Route Line Control Bar */}
-      <section className="rounded-[28px] bg-[var(--md-surface-container)] p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      {/* Frosted Route Line Control Bar */}
+      <section className="rounded-[26px] sm:rounded-[28px] glass-panel p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--md-primary)]">
             <Route className="w-4 h-4" aria-hidden="true" />
@@ -806,11 +797,10 @@ export function RouteMapView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* 4-Way M3 Segmented Pill Bar */}
           <div
             role="radiogroup"
             aria-label="Route line display mode"
-            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-[var(--md-surface-container-high)]"
+            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full glass-panel-sub"
           >
             {ROUTE_MODES.map((opt) => {
               const active = routeMode === opt.id;
@@ -821,10 +811,10 @@ export function RouteMapView({
                   role="radio"
                   aria-checked={active}
                   onClick={() => onRouteModeChange(opt.id)}
-                  className={`min-h-[40px] px-3.5 sm:px-4 rounded-full text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  className={`min-h-[42px] px-3.5 rounded-full text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                     active
-                      ? 'bg-[var(--md-primary)] text-[var(--md-on-primary)]'
-                      : 'text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-highest)] hover:text-[var(--md-on-surface)]'
+                      ? 'glass-depth-outline bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
+                      : 'text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)]'
                   }`}
                 >
                   {opt.id === 'none' && <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -841,34 +831,34 @@ export function RouteMapView({
           </div>
 
           {!liveTrackingActive && (
-            <M3Button
-              variant="tonal"
-              compact
+            <SheenPillButton
+              width="auto"
+              height={44}
               onClick={() => setManualLiveTrack(true)}
               title="Live train tracking turns on automatically during scheduled train journeys; tap to preview now"
             >
               <Radio className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Track Live Train</span>
-            </M3Button>
+            </SheenPillButton>
           )}
         </div>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Map Canvas Container */}
-        <div className="lg:col-span-8 relative rounded-[28px] overflow-hidden bg-[var(--md-surface-container-high)] min-h-[480px] lg:min-h-[660px] m3-elevation-2">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
+        {/* Depth-Outlined Frosted Map Frame */}
+        <div className="lg:col-span-8 relative rounded-[26px] sm:rounded-[28px] overflow-hidden glass-panel min-h-[56dvh] sm:min-h-[520px] lg:min-h-[660px]">
           <div ref={mapContainerRef} className="absolute inset-0 w-full h-full" />
 
-          {/* Top-left floating solid M3 map controls */}
-          <div className="absolute top-3.5 left-3.5 right-14 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
+          {/* Floating Frosted Map Controls */}
+          <div className="absolute top-3 left-3 right-14 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
             <button
               type="button"
               onClick={() => setShowStations((s) => !s)}
               aria-pressed={showStations}
-              className={`min-h-[40px] px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer m3-elevation-2 transition-colors ${
+              className={`min-h-[42px] px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer transition-all ${
                 showStations
-                  ? 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
-                  : 'bg-[var(--md-surface-container-high)] text-[var(--md-on-surface-variant)]'
+                  ? 'glass-panel-elevated bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
+                  : 'glass-bar glass-depth-outline text-[var(--md-on-surface-variant)]'
               }`}
             >
               <TrainFront className="w-3.5 h-3.5" aria-hidden="true" />
@@ -879,10 +869,10 @@ export function RouteMapView({
               type="button"
               onClick={() => setShowHotels((h) => !h)}
               aria-pressed={showHotels}
-              className={`min-h-[40px] px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer m3-elevation-2 transition-colors ${
+              className={`min-h-[42px] px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer transition-all ${
                 showHotels
-                  ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]'
-                  : 'bg-[var(--md-surface-container-high)] text-[var(--md-on-surface-variant)]'
+                  ? 'glass-panel-elevated bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]'
+                  : 'glass-bar glass-depth-outline text-[var(--md-on-surface-variant)]'
               }`}
             >
               <Hotel className="w-3.5 h-3.5" aria-hidden="true" />
@@ -892,7 +882,7 @@ export function RouteMapView({
             <button
               type="button"
               onClick={() => setBasemapVariant((v) => (v === 'default' ? 'alt' : 'default'))}
-              className="min-h-[40px] px-3.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer m3-elevation-2 hover:bg-[var(--md-surface-container-highest)] transition-colors"
+              className="min-h-[42px] px-3.5 rounded-full glass-bar glass-depth-outline text-[var(--md-on-surface)] text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer transition-all"
             >
               <Layers className="w-3.5 h-3.5 text-[var(--md-primary)]" aria-hidden="true" />
               <span className="capitalize">{basemapStyleName}</span>
@@ -901,16 +891,16 @@ export function RouteMapView({
             <button
               type="button"
               onClick={resetFullIndiaView}
-              className="min-h-[40px] px-3.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer m3-elevation-2 hover:bg-[var(--md-surface-container-highest)] transition-colors"
+              className="min-h-[42px] px-3.5 rounded-full glass-bar glass-depth-outline text-[var(--md-on-surface)] text-xs font-semibold flex items-center gap-1.5 pointer-events-auto cursor-pointer transition-all"
             >
               <Navigation className="w-3.5 h-3.5 text-[var(--md-primary)]" aria-hidden="true" />
               <span>Full India</span>
             </button>
           </div>
 
-          {/* Solid M3 floating bottom card for selected pin or focused destination */}
+          {/* Floating Frosted Pin Details Card */}
           {(selectedPin || focusLabel) && (
-            <div className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-10 rounded-[24px] bg-[var(--md-surface-container)] p-4 sm:p-5 space-y-3 m3-elevation-3">
+            <div className="absolute bottom-3.5 left-3.5 right-3.5 sm:right-auto sm:max-w-md z-10 rounded-[24px] glass-panel-elevated p-4 sm:p-5 space-y-3">
               {selectedPin ? (
                 <>
                   <div className="flex items-start justify-between gap-3">
@@ -926,7 +916,7 @@ export function RouteMapView({
                       type="button"
                       onClick={() => setSelectedPin(null)}
                       aria-label="Close pin details"
-                      className="w-9 h-9 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] flex items-center justify-center shrink-0 cursor-pointer"
+                      className="w-10 h-10 rounded-full glass-btn text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] flex items-center justify-center shrink-0 cursor-pointer"
                     >
                       <X className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -937,13 +927,13 @@ export function RouteMapView({
                   </p>
 
                   {selectedPin.metaBadge && (
-                    <div className="text-xs font-mono-tabular text-[var(--md-on-tertiary-container)] bg-[var(--md-tertiary-container)] rounded-full px-3 py-1 inline-flex items-center gap-2">
+                    <div className="text-xs font-mono-tabular text-[var(--md-tertiary)] font-semibold">
                       {selectedPin.metaBadge}
                     </div>
                   )}
 
                   {pinWeather && (
-                    <div className="text-xs font-mono-tabular text-[var(--md-on-surface)] bg-[var(--md-surface-container-high)] rounded-full px-3 py-1.5 inline-flex items-center gap-2">
+                    <div className="text-xs font-mono-tabular text-[var(--md-on-surface)] flex flex-wrap items-center gap-2">
                       <span>{Math.round(pinWeather.currentTempC)}°C</span>
                       <span aria-hidden="true">·</span>
                       <span>{describeWeatherCode(pinWeather.weatherCode)}</span>
@@ -959,7 +949,7 @@ export function RouteMapView({
                         compact
                         onClick={() => onOpenTrain(selectedPin.trainNumber!)}
                       >
-                        <TrainFront className="w-3.5 h-3.5" aria-hidden="true" />
+                        <TrainFront className="w-3.5 h-3.5 text-[var(--md-primary)]" aria-hidden="true" />
                         <span>Track {selectedPin.trainNumber}</span>
                       </M3Button>
                     )}
@@ -969,7 +959,7 @@ export function RouteMapView({
                         compact
                         onClick={() => onOpenHotel(selectedPin.hotelId!)}
                       >
-                        <Hotel className="w-3.5 h-3.5" aria-hidden="true" />
+                        <Hotel className="w-3.5 h-3.5 text-[var(--md-primary)]" aria-hidden="true" />
                         <span>Stay Details</span>
                       </M3Button>
                     )}
@@ -978,7 +968,7 @@ export function RouteMapView({
                         href={selectedPin.mapsUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="min-h-[40px] px-3.5 rounded-full bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-semibold hover:bg-[var(--md-surface-container-highest)] inline-flex items-center gap-1.5 transition-colors"
+                        className="min-h-[44px] px-4 rounded-full glass-btn text-[var(--md-on-surface)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                       >
                         <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Google Maps</span>
@@ -996,8 +986,8 @@ export function RouteMapView({
           )}
         </div>
 
-        {/* Right Solid M3 Inspector Panel: Pick a Train Leg or Itinerary Day */}
-        <aside className="lg:col-span-4 rounded-[28px] bg-[var(--md-surface-container)] p-5 sm:p-6 flex flex-col justify-between gap-5">
+        {/* Right Frosted Circuit Inspector Panel */}
+        <aside className="lg:col-span-4 rounded-[26px] sm:rounded-[28px] glass-panel p-5 sm:p-6 flex flex-col justify-between gap-5">
           <div className="space-y-5">
             <div className="space-y-1">
               <div className="text-xs font-medium text-[var(--md-primary)]">
@@ -1012,7 +1002,6 @@ export function RouteMapView({
               </p>
             </div>
 
-            {/* 6 Train Legs Selector */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-semibold text-[var(--md-on-surface-variant)]">
                 <span>6 Indian Railways Legs</span>
@@ -1020,7 +1009,7 @@ export function RouteMapView({
                   {isTrainJourney ? `Live: ${trackedTrainNumber}` : `Next: ${currentTrainNumber}`}
                 </span>
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {TRAIN_LEGS.map((leg) => {
                   const isCurrent = leg.trainNumber === currentTrainNumber;
                   const isSelected =
@@ -1034,10 +1023,10 @@ export function RouteMapView({
                       key={leg.trainNumber}
                       type="button"
                       onClick={() => handleSelectTrainInInspector(leg.trainNumber)}
-                      className={`w-full min-h-[54px] px-3.5 py-2.5 rounded-[18px] text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                      className={`w-full min-h-[56px] px-3.5 py-2.5 rounded-[18px] text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
                         isHighlighted
-                          ? 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
-                          : 'bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] hover:bg-[var(--md-surface-container-highest)]'
+                          ? 'glass-panel-elevated bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
+                          : 'glass-btn text-[var(--md-on-surface)]'
                       }`}
                     >
                       <div className="min-w-0">
@@ -1059,7 +1048,7 @@ export function RouteMapView({
                         </div>
                       </div>
                       {isCurrent && (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] shrink-0">
+                        <span className="text-[11px] font-semibold text-[var(--md-secondary)] shrink-0">
                           {isTrainJourney ? 'Live' : 'Next'}
                         </span>
                       )}
@@ -1069,8 +1058,7 @@ export function RouteMapView({
               </div>
             </div>
 
-            {/* Day-by-Day Route Filter */}
-            <div className="space-y-2 pt-3 border-t border-[var(--md-outline-variant)]/50">
+            <div className="space-y-2 pt-3 border-t border-[var(--depth-border)]">
               <label
                 htmlFor="map-day-select"
                 className="block text-xs font-semibold text-[var(--md-on-surface-variant)]"
@@ -1084,10 +1072,10 @@ export function RouteMapView({
                   const val = Number.parseInt(e.target.value, 10);
                   if (!Number.isNaN(val)) handleSelectDayInInspector(val);
                 }}
-                className="w-full min-h-[46px] px-3.5 rounded-[16px] bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] text-xs font-medium border border-[var(--md-outline-variant)] focus:outline-none focus:border-[var(--md-primary)] cursor-pointer"
+                className="w-full min-h-[48px] px-3.5 rounded-[16px] glass-input text-[var(--md-on-surface)] text-base sm:text-xs font-medium cursor-pointer"
               >
                 <option value="" disabled>
-                  Choose Day 1 - Day 16...
+                  Choose Day 1 – Day 16...
                 </option>
                 {TRIP_DAYS.map((d) => (
                   <option key={d.dayNumber} value={d.dayNumber}>
@@ -1098,8 +1086,7 @@ export function RouteMapView({
             </div>
           </div>
 
-          {/* Solid M3 Legend */}
-          <div className="pt-4 border-t border-[var(--md-outline-variant)]/50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--md-on-surface-variant)]">
+          <div className="pt-4 border-t border-[var(--depth-border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--md-on-surface-variant)]">
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-4 h-1 rounded-full bg-[var(--md-primary)]" />
