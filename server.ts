@@ -28,7 +28,7 @@ const WEATHER_POINTS: WeatherPointConfig[] = [
   {id: 'delhi', name: 'New Delhi', lat: 28.6139, lon: 77.209, elevation: 216},
   {id: 'manali', name: 'Manali (Solang)', lat: 32.2432, lon: 77.1892, elevation: 2050},
   {id: 'triund', name: 'Dharamshala (Triund)', lat: 32.2602, lon: 76.3514, elevation: 2850},
-  {id: 'goa', name: 'Goa (Calangute)', lat: 15.5439, lon: 73.7553, elevation: 12},
+  {id: 'goa', name: 'Goa (Candolim)', lat: 15.5153, lon: 73.7634, elevation: 12},
 ];
 
 interface WeatherSnapshot {
@@ -389,7 +389,7 @@ const SEASONAL_DEC_FALLBACK: Record<string, Omit<WeatherSnapshot, 'fetchedAt' | 
   },
   goa: {
     id: 'goa',
-    name: 'Goa (Calangute)',
+    name: 'Goa (Candolim)',
     elevationM: 12,
     currentTempC: 28,
     feelsLikeC: 30,
